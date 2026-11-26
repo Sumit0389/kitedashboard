@@ -41,10 +41,6 @@ app:
     range-percent: 10        # strikes within +/- this % of spot are stored
     retention-days: 400
   analysis:
-    strategy-indices: NIFTY,SENSEX
-    cost-bps: 2              # assumed cost per side, in basis points (0.02%)
-    daily-years: 8
-    hourly-years: 2
     oi-range-percent: 5      # strikes within +/- this % of spot are used for OI totals and charts
   charges:                   # Zerodha F&O rates, checked against the Zerodha brokerage calculator
     enabled: true
@@ -64,5 +60,10 @@ app:
     bse:                             # SENSEX options
       futures-pct: 0
       options-pct: 0.0325
+  strategy:                  # Deploy Strategy tab
+    default-lots: 2
+    product: NRML            # NRML (carry forward) or MIS (intraday)
+    tag: KDASHSTRAT          # alphanumeric tag on every strategy order
+    max-results: 25          # strike combinations shown per search
   security:
     allowed-hosts: localhost,127.0.0.1,[::1]

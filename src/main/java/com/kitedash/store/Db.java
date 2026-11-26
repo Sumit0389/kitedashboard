@@ -76,12 +76,14 @@ public class Db implements AutoCloseable {
                       ts INTEGER NOT NULL, idx TEXT NOT NULL, spot REAL NOT NULL,
                       PRIMARY KEY (idx, ts)
                     ) WITHOUT ROWID""");
+            s.execute("DROP TABLE IF EXISTS candle"); // cache of the removed strategy analysis
             s.execute("""
-                    CREATE TABLE IF NOT EXISTS candle (
-                      idx TEXT NOT NULL, tf TEXT NOT NULL, ts INTEGER NOT NULL,
-                      o REAL NOT NULL, h REAL NOT NULL, l REAL NOT NULL, c REAL NOT NULL, v INTEGER NOT NULL,
-                      PRIMARY KEY (idx, tf, ts)
-                    ) WITHOUT ROWID""");
+                    CREATE TABLE IF NOT EXISTS mock_order (
+                      id INTEGER PRIMARY KEY AUTOINCREMENT,
+                      ts INTEGER NOT NULL, token INTEGER NOT NULL, exchange TEXT NOT NULL, symbol TEXT NOT NULL,
+                      product TEXT NOT NULL, side TEXT NOT NULL, qty INTEGER NOT NULL, price REAL NOT NULL,
+                      status TEXT NOT NULL, source TEXT NOT NULL, note TEXT NOT NULL
+                    )""");
         }
         log.info("Database ready at {}", file.toAbsolutePath());
         conn = c;
