@@ -2,6 +2,7 @@ package com.kitedash.stream;
 
 import com.kitedash.auth.AuthService;
 import com.kitedash.auth.KiteSession;
+import com.kitedash.broker.MockBroker;
 import com.kitedash.charges.ChargeService;
 import com.kitedash.market.Index;
 import com.kitedash.market.InstrumentService;
@@ -34,7 +35,7 @@ public class StreamHub {
 
     public record Snapshot(long now, AuthService.Status session, boolean instrumentsReady, String instrumentsError,
                            TickerInfo ticker, RiskEngine.View risk, PositionService.Live positions,
-                           ChargeService.Summary charges, Map<String, OptionChainService.ChainView> chains) {}
+                           ChargeService.Summary charges, MockBroker.Summary mock, Map<String, OptionChainService.ChainView> chains) {}
 
     private final List<SseEmitter> emitters = new CopyOnWriteArrayList<>();
 
@@ -45,10 +46,10 @@ public class StreamHub {
     private final PositionService positions;
     private final OptionChainService chains;
     private final InstrumentService instruments;
-    private final ChargeService charges;
+    private final MockBroker mock;
 
     public StreamHub(AuthService auth, KiteSession session, TickerService ticker, RiskEngine risk,
-                     PositionService positions, OptionChainService chains, InstrumentService instruments, ChargeService charges) {
+                     PositionService positions, OptionChainService chains, InstrumentService instruments, MockBroker mock) {
         this.auth = auth;
         this.session = session;
         this.ticker = ticker;
@@ -56,7 +57,7 @@ public class StreamHub {
         this.positions = positions;
         this.chains = chains;
         this.instruments = instruments;
-        this.charges = charges;
+        this.mock = mock;
     }
 
     public SseEmitter register() {
@@ -99,8 +100,9 @@ public class StreamHub {
                 instruments.error(),
                 new TickerInfo(ticker.isConnected(), ticker.lastTickAgeMs()),
                 risk.view(),
-                active ? positions.live() : positions.emptyView(),
-                charges.summary(),
+                active ? risk.book().live() : positions.emptyView(),
+                risk.chargesSummary(),
+                mock.summary(),
                 views);
     }
 }

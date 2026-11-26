@@ -167,7 +167,7 @@ public class ChargeService {
         return out;
     }
 
-    static ChargeCalculator.Kind kind(String exchange, String symbol) {
+    public static ChargeCalculator.Kind kind(String exchange, String symbol) {
         if (!"NFO".equals(exchange) && !"BFO".equals(exchange)) return null;
         if (symbol == null) return null;
         if (symbol.endsWith("CE") || symbol.endsWith("PE")) return ChargeCalculator.Kind.OPTIONS;

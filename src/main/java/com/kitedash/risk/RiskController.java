@@ -5,8 +5,6 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/risk")
 public class RiskController {
-    public record UpdateRequest(Double maxLoss, Boolean armed, Boolean dryRun, Boolean includeCharges) {}
-
     private final RiskEngine risk;
 
     public RiskController(RiskEngine risk) {
@@ -18,13 +16,19 @@ public class RiskController {
         return risk.view();
     }
 
+    /** Body: any of { maxLoss, armed, dryRun, includeCharges, selMaxLoss, selArmed, selection: ["SYMBOL|PRODUCT", ...] } */
     @PutMapping
-    public RiskEngine.View update(@RequestBody UpdateRequest body) {
-        return risk.configure(body.maxLoss(), body.armed(), body.dryRun(), body.includeCharges());
+    public RiskEngine.View update(@RequestBody RiskEngine.Update body) {
+        return risk.configure(body);
     }
 
     @PostMapping("/exit-all")
     public RiskEngine.View exitAll() {
         return risk.exitAllNow();
+    }
+
+    @PostMapping("/exit-selected")
+    public RiskEngine.View exitSelected() {
+        return risk.exitSelectedNow();
     }
 }

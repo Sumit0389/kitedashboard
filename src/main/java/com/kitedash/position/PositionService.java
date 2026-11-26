@@ -23,17 +23,18 @@ import java.util.concurrent.locks.ReentrantLock;
  * between refreshes only the prices change, which is a cheap in-memory calculation.
  */
 @Service
-public class PositionService {
+public class PositionService implements PositionBook {
     private static final Logger log = LoggerFactory.getLogger(PositionService.class);
 
     /** One net position as last reported by Kite. */
     public record Pos(long token, String symbol, String exchange, String product, int qty,
                       double buyValue, double sellValue, double multiplier, double lastPrice, double avg, double apiPnl, double realised) {
         public boolean open() { return qty != 0; }
+        public String key() { return PositionBook.key(symbol, product); }
     }
 
-    /** A position priced with the newest available LTP. */
-    public record Row(long token, String symbol, String exchange, String product, int qty, double avg, Double ltp, double pnl) {}
+    /** A position priced with the newest available LTP. key identifies it for the selected-positions limit. */
+    public record Row(String key, long token, String symbol, String exchange, String product, int qty, double avg, Double ltp, double pnl) {}
 
     /** Allocation-free summary used on the hot path (every tick batch). */
     public record Totals(double pnl, int openCount) {}
@@ -112,6 +113,7 @@ public class PositionService {
     }
 
     /** Blocking refresh used by the exit executor, which must never act on stale data. */
+    @Override
     public List<Pos> fetchOpenFresh() {
         refreshLock.lock();
         try {
@@ -154,10 +156,18 @@ public class PositionService {
     // ---------------------------------------------------------------- live view
 
     /** Total P&L and open-position count without building rows. Safe to call thousands of times a second. */
+    @Override
     public Totals totals() {
+        return totals(null);
+    }
+
+    /** @param keys only these positions, or null for all of them */
+    @Override
+    public Totals totals(Set<String> keys) {
         double total = 0.0;
         int open = 0;
         for (Pos p : snapshot) {
+            if (keys != null && !keys.contains(p.key())) continue;
             double ltp = 0.0;
             if (p.open()) {
                 open++;
@@ -170,6 +180,7 @@ public class PositionService {
     }
 
     /** Prices the snapshot with the newest ticks. Falls back to Kite's own last price when a tick is stale. */
+    @Override
     public Live live() {
         List<Pos> ps = snapshot;
         if (ps.isEmpty()) return new Live(List.of(), 0.0, 0.0, 0.0, 0, snapshotAt == 0 ? -1 : System.currentTimeMillis() - snapshotAt, error);
@@ -187,7 +198,7 @@ public class PositionService {
             }
             double pnl = PnlMath.pnl(p.sellValue(), p.buyValue(), p.qty(), p.open() ? ltp : 0.0, p.multiplier());
             total += pnl;
-            rows.add(new Row(p.token(), p.symbol(), p.exchange(), p.product(), p.qty(), p.avg(), Num.json(ltp), pnl));
+            rows.add(new Row(p.key(), p.token(), p.symbol(), p.exchange(), p.product(), p.qty(), p.avg(), Num.json(ltp), pnl));
         }
         rows.sort(Comparator.comparing((Row r) -> r.qty() == 0).thenComparing(Row::symbol));
         return new Live(rows, total, booked, total - booked, open, System.currentTimeMillis() - snapshotAt, error);

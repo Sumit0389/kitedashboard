@@ -21,7 +21,7 @@
     <section class="risk" aria-label="Loss limit">
       <div class="risk-top">
         <div class="pnl-block">
-          <span class="pnl-label">Today's P&amp;L across all positions</span>
+          <span class="pnl-label" id="pnl-label">Today's P&amp;L across all positions</span>
           <span class="pnl" id="pnl">&#8377;0.00</span>
           <span><span class="pill" id="risk-status">Not armed</span></span>
         </div>
@@ -57,6 +57,22 @@
         <div class="stat" id="b-close-box"><span class="label">Net if closed now</span><span class="value" id="b-net-close">-</span><span class="sub" id="b-net-close-sub"></span></div>
       </div>
 
+      <div class="sel-guard" aria-label="Selected positions loss limit">
+        <div class="sel-info">
+          <span class="pnl-label">Selected positions <span class="muted" id="sel-count">(none ticked)</span></span>
+          <span class="sel-pnl" id="sel-pnl">&#8377;0.00</span>
+          <span><span class="pill" id="sel-status">Not armed</span></span>
+        </div>
+        <p class="muted sel-help" id="sel-help">Tick positions in the Positions tab. When their combined loss reaches this limit, only those positions are closed.</p>
+        <div class="controls">
+          <label class="field">Max loss, selected (&#8377;)
+            <input type="text" id="sel-max-loss" inputmode="decimal" placeholder="2000" autocomplete="off">
+          </label>
+          <button class="btn primary" id="sel-arm" type="button">Arm</button>
+          <button class="btn danger" id="sel-exit" type="button">Exit selected</button>
+        </div>
+      </div>
+
       <div class="report" id="report" hidden></div>
     </section>
 
@@ -64,6 +80,8 @@
       <div class="tabs" role="tablist">
         <button class="tab" role="tab" id="tab-chain" aria-selected="true" aria-controls="view-chain">Option chain</button>
         <button class="tab" role="tab" id="tab-pos" aria-selected="false" aria-controls="view-pos">Positions<span class="count" id="pos-count">0</span></button>
+        <button class="tab" role="tab" id="tab-deploy" aria-selected="false" aria-controls="view-deploy">Deploy Strategy</button>
+        <button class="tab" role="tab" id="tab-mock" aria-selected="false" aria-controls="view-mock">Mock Trading<span class="count" id="mock-count">0</span></button>
         <button class="tab" role="tab" id="tab-charges" aria-selected="false" aria-controls="view-charges">Charges</button>
         <button class="tab" role="tab" id="tab-analysis" aria-selected="false" aria-controls="view-analysis">Analysis</button>
       </div>
@@ -74,16 +92,98 @@
 
       <section id="view-pos" role="tabpanel" aria-labelledby="tab-pos" hidden style="margin-top:20px">
         <div class="panel">
+          <div class="panel-head">
+            <h2 id="pos-title">Kite positions</h2>
+            <span class="muted" id="pos-note">Tick positions to put them under the selected-positions limit.</span>
+          </div>
           <div class="scroll">
             <table>
               <thead><tr>
+                <th class="check"><input type="checkbox" id="pos-all" aria-label="Select all open positions"></th>
                 <th class="left">Instrument</th><th class="left">Product</th><th>Qty</th><th>Avg price</th><th>LTP</th><th>P&amp;L</th>
               </tr></thead>
               <tbody id="pos-body"></tbody>
-              <tfoot><tr><td class="left" colspan="5">Total</td><td id="pos-total">&#8377;0.00</td></tr></tfoot>
+              <tfoot><tr><td></td><td class="left" colspan="5">Total</td><td id="pos-total">&#8377;0.00</td></tr></tfoot>
             </table>
           </div>
           <p class="empty" id="pos-empty">No positions today.</p>
+        </div>
+      </section>
+
+      <section id="view-deploy" role="tabpanel" aria-labelledby="tab-deploy" hidden style="margin-top:20px">
+        <div class="mode-banner" id="dp-mode"></div>
+        <div class="card">
+          <div class="dp-head">
+            <h2>Ratio Spread</h2>
+            <span class="muted">Buys the strike nearer the index, sells more of the strike farther away.</span>
+          </div>
+          <form class="toolbar dp-form" id="dp-form" autocomplete="off">
+            <label class="field">Index <select id="dp-index"></select></label>
+            <label class="field">Expiry <select id="dp-expiry"></select></label>
+            <label class="field">Type
+              <select id="dp-type"><option value="CREDIT">Credit ratio spread</option><option value="DEBIT">Debit ratio spread</option></select>
+            </label>
+            <label class="field">Side
+              <select id="dp-side"><option value="CALL">Call side (CE)</option><option value="PUT">Put side (PE)</option></select>
+            </label>
+            <label class="field">Ratio (buy:sell) <select id="dp-ratio"></select></label>
+            <label class="field"><span id="dp-range-label">Credit from (points)</span>
+              <input type="text" id="dp-min" inputmode="decimal" value="0">
+            </label>
+            <label class="field">to (points)
+              <input type="text" id="dp-max" inputmode="decimal" value="20">
+            </label>
+            <label class="field">Strikes up / down
+              <input type="text" id="dp-strikes" inputmode="numeric" value="5">
+            </label>
+            <label class="field">Lots
+              <input type="text" id="dp-lots" inputmode="numeric" value="2">
+            </label>
+            <label class="field">Product
+              <select id="dp-product"><option value="NRML">NRML (carry forward)</option><option value="MIS">MIS (intraday)</option></select>
+            </label>
+            <button class="btn primary" id="dp-search" type="submit">Find strikes</button>
+          </form>
+          <p class="note muted" id="dp-note"></p>
+        </div>
+        <div id="dp-error" role="alert" style="margin-top:16px"></div>
+        <div id="dp-out" style="margin-top:16px"></div>
+      </section>
+
+      <section id="view-mock" role="tabpanel" aria-labelledby="tab-mock" hidden style="margin-top:20px">
+        <div class="stack">
+          <div class="stat-grid" id="mk-stats"></div>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Mock positions</h2>
+              <span class="muted">Live prices, filled at market. Nothing here reaches Zerodha.</span>
+              <span class="head-actions">
+                <button class="btn danger" id="mk-exit-all" type="button">Square off all</button>
+                <button class="btn" id="mk-reset" type="button">Reset mock account</button>
+              </span>
+            </div>
+            <div class="scroll">
+              <table>
+                <thead><tr>
+                  <th class="left">Instrument</th><th class="left">Product</th><th>Qty</th><th>Avg price</th><th>LTP</th><th>P&amp;L</th><th></th>
+                </tr></thead>
+                <tbody id="mk-pos"></tbody>
+              </table>
+            </div>
+            <p class="empty" id="mk-pos-empty">No mock positions. Deploy a strategy with dry run on to see it here.</p>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>Mock order book</h2><span class="muted" id="mk-orders-note"></span></div>
+            <div class="scroll">
+              <table>
+                <thead><tr>
+                  <th class="left">Time</th><th class="left">Order</th><th class="left">Source</th><th class="left">Instrument</th><th class="left">Side</th><th>Qty</th><th>Fill price</th><th class="left">Status</th><th class="left">Note</th>
+                </tr></thead>
+                <tbody id="mk-orders"></tbody>
+              </table>
+            </div>
+            <p class="empty" id="mk-orders-empty">No mock orders yet.</p>
+          </div>
         </div>
       </section>
 
@@ -93,11 +193,6 @@
       </section>
 
       <section id="view-analysis" role="tabpanel" aria-labelledby="tab-analysis" hidden style="margin-top:20px">
-        <div class="subtabs" role="tablist">
-          <button class="subtab" role="tab" id="sub-oi" aria-selected="true">Open interest</button>
-          <button class="subtab" role="tab" id="sub-strat" aria-selected="false">Strategies</button>
-        </div>
-
         <div id="oi-view">
           <div class="toolbar">
             <label class="field">Index <select id="oi-index"></select></label>
@@ -117,20 +212,6 @@
           <div id="oi-out"></div>
         </div>
 
-        <div id="strat-view" hidden>
-          <div class="toolbar">
-            <label class="field">Candles
-              <select id="st-tf">
-                <option value="DAY">Daily, 8 years</option>
-                <option value="HOUR">Hourly, 2 years</option>
-              </select>
-            </label>
-            <button class="btn primary" id="st-run" type="button">Analyze market</button>
-            <span class="note" id="st-status"></span>
-          </div>
-          <div id="st-error" role="alert"></div>
-          <div id="st-out"></div>
-        </div>
       </section>
     </div>
   </main>

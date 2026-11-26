@@ -182,9 +182,6 @@ table.charges tr.total td { font-weight: 700; background: var(--sunken); border-
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 18px; align-items: start; }
 
 /* ---------- analysis ---------- */
-.subtabs { display: inline-flex; gap: 4px; padding: 4px; background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius-s); margin-bottom: 18px; }
-.subtab { font: inherit; font-weight: 600; background: none; border: 0; padding: 7px 14px; border-radius: 4px; cursor: pointer; color: var(--muted); }
-.subtab[aria-selected="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 .toolbar { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 18px; }
 label.field select { min-width: 150px; font-size: 15px; }
 .toolbar .note { color: var(--muted); max-width: 52ch; padding-bottom: 8px; }
@@ -226,8 +223,6 @@ circle.ch-call { fill: var(--loss); } circle.ch-put { fill: var(--gain); }
 path.ch-call { stroke: var(--loss); } path.ch-put { stroke: var(--gain); }
 .kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 6px 24px; color: var(--muted); }
 .kv b { color: var(--ink); font-weight: 600; }
-.signal-long { color: var(--gain); font-weight: 650; } .signal-short { color: var(--loss); font-weight: 650; } .signal-flat { color: var(--muted); font-weight: 650; }
-td small.since { display: block; }
 .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 8px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .fineprint { color: var(--muted); font-size: 13px; display: grid; gap: 4px; }
@@ -248,3 +243,33 @@ dialog .actions { display: flex; gap: 10px; justify-content: flex-end; margin-to
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- selected-positions limit ---------- */
+.sel-guard { border-top: 1px solid var(--line); padding-top: 18px; display: flex; gap: 24px; align-items: flex-end; flex-wrap: wrap; }
+.sel-info { display: grid; gap: 2px; min-width: 240px; justify-items: start; }
+.sel-pnl { font-size: 28px; font-weight: 650; line-height: 1.1; }
+.sel-info .pill { margin-top: 6px; }
+.sel-help { max-width: 46ch; padding-bottom: 6px; }
+th.check, td.check { width: 36px; text-align: center; }
+td.check input, th.check input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+tr.picked td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+
+/* ---------- deploy and mock ---------- */
+.mode-banner { padding: 11px 14px; border-radius: var(--radius-s); margin-bottom: 16px; font-weight: 600; }
+.mode-banner.dry { background: var(--sunken); border: 1px solid var(--line); }
+.mode-banner.live { background: var(--loss-tint); color: var(--loss); }
+.dp-head { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
+.dp-form { margin-bottom: 0; }
+.dp-form label.field input { width: 110px; }
+.leg { display: grid; gap: 1px; text-align: left; }
+.leg b { font-weight: 650; }
+.leg.buy b { color: var(--gain); }
+.leg.sell b { color: var(--loss); }
+td .risk-note { display: block; color: var(--warn); font-size: 12px; white-space: normal; min-width: 220px; }
+.head-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.btn.small { padding: 5px 10px; font-size: 13px; }
+.side-buy { color: var(--gain); font-weight: 650; }
+.side-sell { color: var(--loss); font-weight: 650; }
+.st-FILLED { color: var(--gain); font-weight: 600; }
+.st-REJECTED { color: var(--loss); font-weight: 600; }
+.panel > .fineprint { padding: 10px 16px 14px; white-space: normal; }

@@ -1,13 +1,17 @@
 package com.kitedash.risk;
 
 import com.kitedash.auth.KiteSession;
+import com.kitedash.broker.KiteOrders;
+import com.kitedash.broker.Leg;
+import com.kitedash.broker.MockBroker;
+import com.kitedash.broker.OrderRouter;
+import com.kitedash.broker.OrderSpec;
 import com.kitedash.config.AppProperties;
+import com.kitedash.position.PositionBook;
 import com.kitedash.position.PositionService;
 import com.zerodhatech.kiteconnect.KiteConnect;
 import com.zerodhatech.kiteconnect.utils.Constants;
-import com.zerodhatech.models.BulkOrderResponse;
 import com.zerodhatech.models.Order;
-import com.zerodhatech.models.OrderParams;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -17,47 +21,66 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Closes everything: cancel pending orders, buy back shorts first (frees margin), then sell longs.
- * Legs inside a group are sent in parallel on virtual threads, paced to stay under Kite's order rate limit.
+ * Closes positions: cancel pending orders, buy back shorts first (frees margin), then sell longs.
+ * It closes every position, or only the ones whose keys are given (the selected-positions limit).
+ * In dry run the positions and the closing orders are those of the mock account; nothing reaches Zerodha.
+ * Exits never overlap: a second one waits for the first and then finds less (or nothing) to close.
  */
 @Service
 public class ExitService {
     private static final Logger log = LoggerFactory.getLogger(ExitService.class);
 
-    public record Leg(String symbol, String side, int qty, String status, String orderIds, String message) {}
-
-    public record Report(long at, double pnl, boolean dryRun, String reason, int cancelledOrders,
+    /** scope: "ALL" or "SELECTED". */
+    public record Report(long at, double pnl, boolean dryRun, String reason, String scope, int cancelledOrders,
                          int passes, int openBefore, int stillOpen, List<Leg> legs) {}
 
     private final KiteSession session;
     private final PositionService positions;
+    private final MockBroker mock;
+    private final OrderRouter router;
+    private final KiteOrders kite;
     private final AppProperties props;
     private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
-    private final ReentrantLock paceLock = new ReentrantLock();
-    private long nextSlotNanos;
+    private final ReentrantLock exitLock = new ReentrantLock();
 
-    public ExitService(KiteSession session, PositionService positions, AppProperties props) {
+    public ExitService(KiteSession session, PositionService positions, MockBroker mock, OrderRouter router,
+                       KiteOrders kite, AppProperties props) {
         this.session = session;
         this.positions = positions;
+        this.mock = mock;
+        this.router = router;
+        this.kite = kite;
         this.props = props;
     }
 
-    public Report exitAll(boolean dryRun, double pnl, String reason) {
+    /** @param keys the positions to close, or null for every position */
+    public Report exit(boolean dryRun, Set<String> keys, double pnl, String reason) {
+        exitLock.lock();
+        try {
+            return run(dryRun, keys, pnl, reason);
+        } finally {
+            exitLock.unlock();
+        }
+    }
+
+    private Report run(boolean dryRun, Set<String> keys, double pnl, String reason) {
         long startedAt = System.currentTimeMillis();
+        PositionBook book = dryRun ? mock : positions;
+        String scope = keys == null ? "ALL" : "SELECTED";
+        String source = reason + (keys == null ? "" : " (selected)");
         List<Leg> legs = new ArrayList<>();
         int cancelled = 0;
         int passes = 0;
         int openBefore = 0;
 
-        if (!dryRun) cancelled = cancelPendingOrders();
+        if (!dryRun) cancelled = cancelPendingOrders(keys == null ? null : symbolsOf(keys));
 
-        int maxPasses = 1 + Math.max(0, props.risk().maxExitRetries());
+        int maxPasses = dryRun ? 1 : 1 + Math.max(0, props.risk().maxExitRetries());
         for (int pass = 1; pass <= maxPasses; pass++) {
-            List<PositionService.Pos> open = positions.fetchOpenFresh();
+            List<PositionService.Pos> open = filter(book.fetchOpenFresh(), keys);
             if (pass == 1) openBefore = open.size();
             if (!dryRun) {
                 // never stack a second exit order on a symbol that already has one working
@@ -67,78 +90,47 @@ public class ExitService {
             if (open.isEmpty()) break;
 
             passes = pass;
-            legs.addAll(placeGroup(open.stream().filter(p -> p.qty() < 0).toList(), Constants.TRANSACTION_TYPE_BUY, dryRun));
-            legs.addAll(placeGroup(open.stream().filter(p -> p.qty() > 0).toList(), Constants.TRANSACTION_TYPE_SELL, dryRun));
+            legs.addAll(router.parallel(specs(open, true), dryRun, props.risk().tag(), source));
+            legs.addAll(router.parallel(specs(open, false), dryRun, props.risk().tag(), source));
             if (dryRun) break;
             sleep(1500); // let market orders fill before checking again
         }
 
-        int stillOpen = dryRun ? openBefore : positions.fetchOpenFresh().size();
-        Report report = new Report(startedAt, pnl, dryRun, reason, cancelled, passes, openBefore, stillOpen, List.copyOf(legs));
-        log.warn("Exit finished ({}): dryRun={} openBefore={} stillOpen={} cancelled={} legs={}",
-                reason, dryRun, openBefore, stillOpen, cancelled, legs.size());
+        int stillOpen = filter(book.fetchOpenFresh(), keys).size();
+        Report report = new Report(startedAt, pnl, dryRun, reason, scope, cancelled, passes, openBefore, stillOpen, List.copyOf(legs));
+        log.warn("Exit finished ({}, {}): dryRun={} openBefore={} stillOpen={} cancelled={} legs={}",
+                reason, scope, dryRun, openBefore, stillOpen, cancelled, legs.size());
         return report;
     }
 
-    // ---------------------------------------------------------------- orders
-
-    private List<Leg> placeGroup(List<PositionService.Pos> group, String side, boolean dryRun) {
-        List<Future<Leg>> futures = new ArrayList<>();
-        for (PositionService.Pos p : group) futures.add(pool.submit(() -> placeOne(p, side, dryRun)));
-
-        List<Leg> out = new ArrayList<>();
-        for (int i = 0; i < futures.size(); i++) {
-            try {
-                out.add(futures.get(i).get());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            } catch (ExecutionException e) {
-                PositionService.Pos p = group.get(i);
-                out.add(new Leg(p.symbol(), side, Math.abs(p.qty()), "FAILED", "", String.valueOf(e.getCause().getMessage())));
-            }
+    /** Closing orders: shorts are bought back, longs are sold. */
+    private static List<OrderSpec> specs(List<PositionService.Pos> open, boolean shorts) {
+        List<OrderSpec> out = new ArrayList<>();
+        for (PositionService.Pos p : open) {
+            if (shorts ? p.qty() >= 0 : p.qty() <= 0) continue;
+            out.add(new OrderSpec(p.token(), p.exchange(), p.symbol(), p.product(), shorts ? "BUY" : "SELL", Math.abs(p.qty())));
         }
         return out;
     }
 
-    private Leg placeOne(PositionService.Pos p, String side, boolean dryRun) throws InterruptedException {
-        int qty = Math.abs(p.qty());
-        if (dryRun) return new Leg(p.symbol(), side, qty, "DRY_RUN", "", "Would send a MARKET " + side + " for " + qty);
-
-        OrderParams op = new OrderParams();
-        op.exchange = p.exchange();
-        op.tradingsymbol = p.symbol();
-        op.transactionType = side;
-        op.quantity = qty;
-        op.product = p.product();
-        op.orderType = Constants.ORDER_TYPE_MARKET;
-        op.validity = Constants.VALIDITY_DAY;
-        op.tag = props.risk().tag();
-        op.marketProtection = props.risk().marketProtection();
-
-        pace();
-        try {
-            List<String> ids = new ArrayList<>();
-            List<String> problems = new ArrayList<>();
-            if (props.risk().autoSlice()) {
-                List<BulkOrderResponse> responses = session.call(k -> k.placeAutoSliceOrder(op, Constants.VARIETY_REGULAR));
-                for (BulkOrderResponse r : responses) {
-                    if (r.orderId != null) ids.add(r.orderId);
-                    if (r.bulkOrderError != null) problems.add(r.bulkOrderError.message);
-                }
-            } else {
-                Order o = session.call(k -> k.placeOrder(op, Constants.VARIETY_REGULAR));
-                if (o != null && o.orderId != null) ids.add(o.orderId);
-            }
-            String status = problems.isEmpty() ? "PLACED" : ids.isEmpty() ? "FAILED" : "PARTIAL";
-            return new Leg(p.symbol(), side, qty, status, String.join(",", ids), String.join("; ", problems));
-        } catch (RuntimeException e) {
-            log.error("Exit order failed for {}: {}", p.symbol(), e.getMessage());
-            return new Leg(p.symbol(), side, qty, "FAILED", "", e.getMessage());
-        }
+    private static List<PositionService.Pos> filter(List<PositionService.Pos> open, Set<String> keys) {
+        if (keys == null) return open;
+        return open.stream().filter(p -> keys.contains(p.key())).toList();
     }
 
-    private int cancelPendingOrders() {
+    private static Set<String> symbolsOf(Set<String> keys) {
+        Set<String> out = new HashSet<>();
+        for (String k : keys) {
+            int bar = k.indexOf('|');
+            out.add(bar < 0 ? k : k.substring(0, bar));
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- pending orders
+
+    /** @param symbols only cancel orders for these symbols, or null for every pending order */
+    private int cancelPendingOrders(Set<String> symbols) {
         List<Order> orders;
         try {
             orders = session.call(KiteConnect::getOrders);
@@ -149,9 +141,10 @@ public class ExitService {
         List<Future<Boolean>> futures = new ArrayList<>();
         for (Order o : orders) {
             if (!isWorking(o)) continue;
+            if (symbols != null && !symbols.contains(o.tradingSymbol)) continue;
             String variety = o.orderVariety == null || o.orderVariety.isBlank() ? Constants.VARIETY_REGULAR : o.orderVariety;
             futures.add(pool.submit(() -> {
-                pace();
+                kite.pace();
                 try {
                     session.call(k -> k.cancelOrder(o.orderId, variety));
                     return true;
@@ -190,24 +183,6 @@ public class ExitService {
 
     private static boolean isWorking(Order o) {
         return "OPEN".equalsIgnoreCase(o.status) || "TRIGGER PENDING".equalsIgnoreCase(o.status);
-    }
-
-    // ---------------------------------------------------------------- pacing
-
-    /** Spaces order calls at least orderIntervalMs apart across all threads. */
-    private void pace() throws InterruptedException {
-        long interval = TimeUnit.MILLISECONDS.toNanos(props.risk().orderIntervalMs());
-        long wait;
-        paceLock.lock();
-        try {
-            long now = System.nanoTime();
-            long slot = Math.max(now, nextSlotNanos);
-            nextSlotNanos = slot + interval;
-            wait = slot - now;
-        } finally {
-            paceLock.unlock();
-        }
-        if (wait > 0) TimeUnit.NANOSECONDS.sleep(wait);
     }
 
     private static void sleep(long ms) {
