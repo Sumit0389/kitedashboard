@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in - Kite Dash</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%233B3FD8%27/%3E%3Cpath d=%27M6 22 12 14 17 18 26 8%27 fill=%27none%27 stroke=%27white%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <main class="login">
+    <div class="login-box">
+      <div class="clock" aria-live="polite">
+        <span class="time" id="clock-time">--:--:--</span>
+        <span class="note" id="clock-note">Checking the market clock</span>
+      </div>
+
+      <div>
+        <h1>Start today's session</h1>
+        <p class="lead">Zerodha resets your access every morning. Sign in once and the dashboard stays connected until tomorrow.</p>
+      </div>
+
+      <div id="notice" class="notice" hidden role="alert"></div>
+
+      <a id="login-btn" class="btn primary big" href="/api/auth/login">Sign in with Zerodha</a>
+
+      <details>
+        <summary>Paste a request token instead</summary>
+        <form id="manual">
+          <input type="text" id="token" placeholder="Request token or the full redirect URL" autocomplete="off" spellcheck="false" aria-label="Request token">
+          <button class="btn" type="submit">Connect</button>
+        </form>
+        <p>For the button above to work, set the redirect URL of your Kite app to <code id="redirect-url"></code></p>
+      </details>
+    </div>
+  </main>
+  <script type="module" src="/js/login.js"></script>
+</body>
+</html>

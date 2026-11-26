@@ -1,0 +1,68 @@
+spring:
+  application:
+    name: kitedash
+  threads:
+    virtual:
+      enabled: true          # every request / scheduled task runs on a virtual thread
+
+server:
+  address: 127.0.0.1         # local only. Do not expose this app to a network without adding real authentication
+  port: 8080
+
+app:
+  data-dir: ./data           # stores today's max-loss setting so a restart does not lose it
+  kite:
+    api-key: ${KITE_API_KEY:}
+    api-secret: ${KITE_API_SECRET:}
+  risk:
+    dry-run: true            # SAFE DEFAULT: log the exit orders instead of placing them. Switch off in the UI
+    market-hours-only: true  # only evaluate the limit between market open and close (IST)
+    market-protection: -1    # -1 lets Kite apply automatic market protection to MARKET exit orders
+    auto-slice: true         # lets Kite split quantities above the exchange freeze limit
+    max-exit-retries: 2      # extra passes if a position is still open after the exit orders
+    stale-tick-ms: 4000      # if a position's tick is older than this, fall back to the REST price
+    positions-refresh-ms: 3000
+    order-interval-ms: 120   # pacing between order calls (Kite allows ~10 orders per second)
+    tag: KDASHEXIT           # alphanumeric tag on every exit order
+  market:
+    open: "09:15"
+    close: "15:30"
+    nifty-token: 256265      # NIFTY 50 index instrument token
+    sensex-token: 265        # SENSEX index instrument token
+    banknifty-token: 260105  # NIFTY BANK index instrument token
+    strikes-each-side: 5
+  push:
+    interval-ms: 500         # how often the browser gets a fresh snapshot
+  capture:
+    enabled: true            # quiet background snapshots of option open interest (needs the app running and signed in)
+    interval-minutes: 5
+    indices: NIFTY,BANKNIFTY # add SENSEX here to capture it too
+    expiries: 2              # nearest N expiries
+    range-percent: 10        # strikes within +/- this % of spot are stored
+    retention-days: 400
+  analysis:
+    strategy-indices: NIFTY,SENSEX
+    cost-bps: 2              # assumed cost per side, in basis points (0.02%)
+    daily-years: 8
+    hourly-years: 2
+    oi-range-percent: 5      # strikes within +/- this % of spot are used for OI totals and charts
+  charges:                   # Zerodha F&O rates, checked against the Zerodha brokerage calculator
+    enabled: true
+    orders-refresh-ms: 10000
+    brokerage-per-order: 20          # options: flat per executed order. futures: the lower of this and the % below
+    futures-brokerage-pct: 0.03
+    gst-pct: 18                      # on brokerage + exchange charges + SEBI charges
+    sebi-per-crore: 10
+    stt-futures-sell-pct: 0.05       # sell side only
+    stt-options-sell-pct: 0.15       # sell side only, on premium
+    stamp-futures-buy-pct: 0.002     # buy side only
+    stamp-options-buy-pct: 0.003
+    round-to-rupee: true             # STT and stamp duty are rounded to a whole rupee, as the Zerodha calculator does
+    nse:
+      futures-pct: 0.00183
+      options-pct: 0.03553
+    bse:                             # SENSEX options
+      futures-pct: 0
+      options-pct: 0.0325
+  security:
+    allowed-hosts: localhost,127.0.0.1,[::1]

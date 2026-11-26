@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kite Dash</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%233B3FD8%27/%3E%3Cpath d=%27M6 22 12 14 17 18 26 8%27 fill=%27none%27 stroke=%27white%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <header class="bar">
+    <span class="brand">Kite Dash</span>
+    <span class="status"><span class="dot" id="tick-dot"></span><span id="tick-text">Connecting</span></span>
+    <span class="status" id="who"></span>
+    <span class="status" id="clock"></span>
+    <label class="switch" id="dry-switch"><input type="checkbox" id="dry-run" checked><span id="dry-label">Dry run</span></label>
+    <button class="btn ghost" id="logout" type="button">Sign out</button>
+  </header>
+
+  <main>
+    <section class="risk" aria-label="Loss limit">
+      <div class="risk-top">
+        <div class="pnl-block">
+          <span class="pnl-label">Today's P&amp;L across all positions</span>
+          <span class="pnl" id="pnl">&#8377;0.00</span>
+          <span><span class="pill" id="risk-status">Not armed</span></span>
+        </div>
+        <div class="controls">
+          <label class="field">Max loss (&#8377;)
+            <input type="text" id="max-loss" inputmode="decimal" placeholder="5000" autocomplete="off">
+          </label>
+          <button class="btn primary" id="arm" type="button">Arm</button>
+          <button class="btn danger" id="exit-all" type="button">Exit all positions</button>
+          <label class="switch" id="charges-switch" style="flex-basis:100%;justify-content:flex-end"><input type="checkbox" id="count-charges"><span>Count charges toward the limit</span></label>
+        </div>
+      </div>
+
+      <div class="runway">
+        <div class="track off" id="track" role="img" aria-label="Where today's P&amp;L sits between zero and the exit line">
+          <div class="fill" id="fill"></div>
+          <div class="zero"></div>
+          <div class="mark" id="mark"></div>
+        </div>
+        <div class="scale">
+          <span class="exit-line" id="scale-left">Exit line</span>
+          <span>Break-even</span>
+          <span id="scale-right"></span>
+        </div>
+        <p class="headroom" id="headroom"></p>
+      </div>
+
+      <div class="breakdown" id="breakdown" aria-label="P&amp;L breakdown">
+        <div class="stat"><span class="label">Open positions</span><span class="value" id="b-open">-</span><span class="sub">what they show right now</span></div>
+        <div class="stat"><span class="label">Booked</span><span class="value" id="b-booked">-</span><span class="sub">closed trades today</span></div>
+        <div class="stat" id="b-charges-box"><span class="label">Charges so far</span><span class="value" id="b-charges">-</span><span class="sub" id="b-charges-sub"></span></div>
+        <div class="stat" id="b-net-box"><span class="label">Net after charges</span><span class="value" id="b-net">-</span><span class="sub">P&amp;L minus charges so far</span></div>
+        <div class="stat" id="b-close-box"><span class="label">Net if closed now</span><span class="value" id="b-net-close">-</span><span class="sub" id="b-net-close-sub"></span></div>
+      </div>
+
+      <div class="report" id="report" hidden></div>
+    </section>
+
+    <div>
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" id="tab-chain" aria-selected="true" aria-controls="view-chain">Option chain</button>
+        <button class="tab" role="tab" id="tab-pos" aria-selected="false" aria-controls="view-pos">Positions<span class="count" id="pos-count">0</span></button>
+        <button class="tab" role="tab" id="tab-charges" aria-selected="false" aria-controls="view-charges">Charges</button>
+        <button class="tab" role="tab" id="tab-analysis" aria-selected="false" aria-controls="view-analysis">Analysis</button>
+      </div>
+
+      <section id="view-chain" role="tabpanel" aria-labelledby="tab-chain" style="margin-top:20px">
+        <div class="chains" id="chains"></div>
+      </section>
+
+      <section id="view-pos" role="tabpanel" aria-labelledby="tab-pos" hidden style="margin-top:20px">
+        <div class="panel">
+          <div class="scroll">
+            <table>
+              <thead><tr>
+                <th class="left">Instrument</th><th class="left">Product</th><th>Qty</th><th>Avg price</th><th>LTP</th><th>P&amp;L</th>
+              </tr></thead>
+              <tbody id="pos-body"></tbody>
+              <tfoot><tr><td class="left" colspan="5">Total</td><td id="pos-total">&#8377;0.00</td></tr></tfoot>
+            </table>
+          </div>
+          <p class="empty" id="pos-empty">No positions today.</p>
+        </div>
+      </section>
+
+      <section id="view-charges" role="tabpanel" aria-labelledby="tab-charges" hidden style="margin-top:20px">
+        <div id="ch-error" role="alert"></div>
+        <div id="ch-out"></div>
+      </section>
+
+      <section id="view-analysis" role="tabpanel" aria-labelledby="tab-analysis" hidden style="margin-top:20px">
+        <div class="subtabs" role="tablist">
+          <button class="subtab" role="tab" id="sub-oi" aria-selected="true">Open interest</button>
+          <button class="subtab" role="tab" id="sub-strat" aria-selected="false">Strategies</button>
+        </div>
+
+        <div id="oi-view">
+          <div class="toolbar">
+            <label class="field">Index <select id="oi-index"></select></label>
+            <label class="field">Expiry <select id="oi-expiry"></select></label>
+            <label class="field">Compare with
+              <select id="oi-base">
+                <option value="OPEN">Market open</option>
+                <option value="MIN30">30 minutes ago</option>
+                <option value="MIN60">1 hour ago</option>
+                <option value="PREV_CLOSE">Previous close</option>
+              </select>
+            </label>
+            <button class="btn primary" id="oi-run" type="button">Analyze open interest</button>
+          </div>
+          <p class="note muted" id="oi-note" style="margin:-8px 0 16px"></p>
+          <div id="oi-error" role="alert"></div>
+          <div id="oi-out"></div>
+        </div>
+
+        <div id="strat-view" hidden>
+          <div class="toolbar">
+            <label class="field">Candles
+              <select id="st-tf">
+                <option value="DAY">Daily, 8 years</option>
+                <option value="HOUR">Hourly, 2 years</option>
+              </select>
+            </label>
+            <button class="btn primary" id="st-run" type="button">Analyze market</button>
+            <span class="note" id="st-status"></span>
+          </div>
+          <div id="st-error" role="alert"></div>
+          <div id="st-out"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="confirm">
+    <h3 id="c-title"></h3>
+    <p id="c-text"></p>
+    <div class="actions">
+      <button class="btn" id="c-cancel" type="button">Cancel</button>
+      <button class="btn danger" id="c-ok" type="button">Confirm</button>
+    </div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+
+  <script type="module" src="/js/dashboard.js"></script>
+</body>
+</html>
