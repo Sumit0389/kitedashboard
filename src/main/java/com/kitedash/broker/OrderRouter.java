@@ -1,5 +1,7 @@
 package com.kitedash.broker;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -10,24 +12,25 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * Sends orders to the mock account in dry run and to Zerodha otherwise. Every order in the app goes through here,
- * so dry run is enforced in exactly one place.
+ * Every order in the app goes through here, so dry run is enforced in exactly one place.
+ * Dry run: each order is written to the log and returned as a DRY_RUN leg. Nothing is sent to Zerodha.
+ * Live: orders go to Zerodha through {@link KiteOrders}.
  */
 @Service
 public class OrderRouter {
-    private final MockBroker mock;
+    private static final Logger log = LoggerFactory.getLogger(OrderRouter.class);
+
     private final KiteOrders kite;
     private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
 
-    public OrderRouter(MockBroker mock, KiteOrders kite) {
-        this.mock = mock;
+    public OrderRouter(KiteOrders kite) {
         this.kite = kite;
     }
 
-    /** Sends the orders together: in parallel when live (each one still paced), in one batch when mock. */
+    /** Sends the orders together, in parallel (each one still paced). */
     public List<Leg> parallel(List<OrderSpec> specs, boolean dryRun, String tag, String source) {
         if (specs.isEmpty()) return List.of();
-        if (dryRun) return mock.execute(specs, source);
+        if (dryRun) return logOnly(specs, source);
 
         List<Future<Leg>> futures = new ArrayList<>();
         for (OrderSpec s : specs) futures.add(pool.submit(() -> kite.place(s, tag)));
@@ -48,7 +51,7 @@ public class OrderRouter {
 
     /** Sends the orders one after another, stopping at the first live failure so a strategy is never left half-built by surprise. */
     public List<Leg> sequential(List<OrderSpec> specs, boolean dryRun, String tag, String source) {
-        if (dryRun) return mock.execute(specs, source);
+        if (dryRun) return logOnly(specs, source);
         List<Leg> out = new ArrayList<>();
         for (OrderSpec s : specs) {
             Leg leg = kite.place(s, tag);
@@ -59,6 +62,16 @@ public class OrderRouter {
                 }
                 break;
             }
+        }
+        return out;
+    }
+
+    /** Dry run: what would have been sent, and nothing else. */
+    private static List<Leg> logOnly(List<OrderSpec> specs, String source) {
+        List<Leg> out = new ArrayList<>();
+        for (OrderSpec s : specs) {
+            log.warn("DRY RUN ({}): would send MARKET {} {} {} {} on {}", source, s.side(), s.qty(), s.symbol(), s.product(), s.exchange());
+            out.add(new Leg(s.symbol(), s.side(), s.qty(), "DRY_RUN", "", 0, "Would send a MARKET " + s.side() + " for " + s.qty()));
         }
         return out;
     }

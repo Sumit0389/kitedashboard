@@ -3,11 +3,9 @@ package com.kitedash.risk;
 import com.kitedash.auth.KiteSession;
 import com.kitedash.broker.KiteOrders;
 import com.kitedash.broker.Leg;
-import com.kitedash.broker.MockBroker;
 import com.kitedash.broker.OrderRouter;
 import com.kitedash.broker.OrderSpec;
 import com.kitedash.config.AppProperties;
-import com.kitedash.position.PositionBook;
 import com.kitedash.position.PositionService;
 import com.zerodhatech.kiteconnect.KiteConnect;
 import com.zerodhatech.kiteconnect.utils.Constants;
@@ -26,7 +24,7 @@ import java.util.concurrent.locks.ReentrantLock;
 /**
  * Closes positions: cancel pending orders, buy back shorts first (frees margin), then sell longs.
  * It closes every position, or only the ones whose keys are given (the selected-positions limit).
- * In dry run the positions and the closing orders are those of the mock account; nothing reaches Zerodha.
+ * In dry run the closing orders are only written to the log (status DRY_RUN): nothing is cancelled and nothing reaches Zerodha.
  * Exits never overlap: a second one waits for the first and then finds less (or nothing) to close.
  */
 @Service
@@ -39,18 +37,16 @@ public class ExitService {
 
     private final KiteSession session;
     private final PositionService positions;
-    private final MockBroker mock;
     private final OrderRouter router;
     private final KiteOrders kite;
     private final AppProperties props;
     private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
     private final ReentrantLock exitLock = new ReentrantLock();
 
-    public ExitService(KiteSession session, PositionService positions, MockBroker mock, OrderRouter router,
+    public ExitService(KiteSession session, PositionService positions, OrderRouter router,
                        KiteOrders kite, AppProperties props) {
         this.session = session;
         this.positions = positions;
-        this.mock = mock;
         this.router = router;
         this.kite = kite;
         this.props = props;
@@ -68,7 +64,6 @@ public class ExitService {
 
     private Report run(boolean dryRun, Set<String> keys, double pnl, String reason) {
         long startedAt = System.currentTimeMillis();
-        PositionBook book = dryRun ? mock : positions;
         String scope = keys == null ? "ALL" : "SELECTED";
         String source = reason + (keys == null ? "" : " (selected)");
         List<Leg> legs = new ArrayList<>();
@@ -80,7 +75,7 @@ public class ExitService {
 
         int maxPasses = dryRun ? 1 : 1 + Math.max(0, props.risk().maxExitRetries());
         for (int pass = 1; pass <= maxPasses; pass++) {
-            List<PositionService.Pos> open = filter(book.fetchOpenFresh(), keys);
+            List<PositionService.Pos> open = filter(positions.fetchOpenFresh(), keys);
             if (pass == 1) openBefore = open.size();
             if (!dryRun) {
                 // never stack a second exit order on a symbol that already has one working
@@ -96,7 +91,8 @@ public class ExitService {
             sleep(1500); // let market orders fill before checking again
         }
 
-        int stillOpen = filter(book.fetchOpenFresh(), keys).size();
+        // a dry run closes nothing, so everything that was open still is
+        int stillOpen = dryRun ? openBefore : filter(positions.fetchOpenFresh(), keys).size();
         Report report = new Report(startedAt, pnl, dryRun, reason, scope, cancelled, passes, openBefore, stillOpen, List.copyOf(legs));
         log.warn("Exit finished ({}, {}): dryRun={} openBefore={} stillOpen={} cancelled={} legs={}",
                 reason, scope, dryRun, openBefore, stillOpen, cancelled, legs.size());

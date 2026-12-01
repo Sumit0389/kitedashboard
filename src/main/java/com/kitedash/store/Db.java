@@ -77,13 +77,7 @@ public class Db implements AutoCloseable {
                       PRIMARY KEY (idx, ts)
                     ) WITHOUT ROWID""");
             s.execute("DROP TABLE IF EXISTS candle"); // cache of the removed strategy analysis
-            s.execute("""
-                    CREATE TABLE IF NOT EXISTS mock_order (
-                      id INTEGER PRIMARY KEY AUTOINCREMENT,
-                      ts INTEGER NOT NULL, token INTEGER NOT NULL, exchange TEXT NOT NULL, symbol TEXT NOT NULL,
-                      product TEXT NOT NULL, side TEXT NOT NULL, qty INTEGER NOT NULL, price REAL NOT NULL,
-                      status TEXT NOT NULL, source TEXT NOT NULL, note TEXT NOT NULL
-                    )""");
+            // mock_order may still exist from when this app had a mock account; it is left alone and no longer used
         }
         log.info("Database ready at {}", file.toAbsolutePath());
         conn = c;

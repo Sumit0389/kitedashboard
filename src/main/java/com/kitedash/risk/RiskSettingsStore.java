@@ -23,11 +23,12 @@ public class RiskSettingsStore {
     private static final Logger log = LoggerFactory.getLogger(RiskSettingsStore.class);
 
     /**
-     * dryRunBook records whether the limits were armed against the mock account (true) or the real one.
-     * A restart always comes back in dry run, so a limit armed against the real account is not re-armed against the mock one.
+     * mockBook is true only for a file written while this app still had a mock account (key "dryRunBook=true").
+     * Its selection and armed flags describe mock positions, so they must not be applied to the real account.
+     * This app now always writes false; the mock account lives in the separate Kite Dash Mock Trading app.
      */
     public record Saved(double maxLoss, boolean armed, LocalDate date, boolean includeCharges,
-                        double selMaxLoss, boolean selArmed, Set<String> selection, boolean dryRunBook) {}
+                        double selMaxLoss, boolean selArmed, Set<String> selection, boolean mockBook, double selTarget, double target) {}
 
     private final Path file;
 
@@ -51,8 +52,9 @@ public class RiskSettingsStore {
                     Double.parseDouble(p.getProperty("selMaxLoss", "0")),
                     Boolean.parseBoolean(p.getProperty("selArmed", "false")),
                     Set.copyOf(selection),
-                    // files written before dry run had its own account were always about the real account
-                    Boolean.parseBoolean(p.getProperty("dryRunBook", "false"))));
+                    Boolean.parseBoolean(p.getProperty("dryRunBook", "false")),
+                    Double.parseDouble(p.getProperty("selTarget", "0")),
+                    Double.parseDouble(p.getProperty("target", "0"))));
         } catch (IOException | RuntimeException e) {
             log.warn("Ignoring unreadable {}: {}", file, e.getMessage());
             return Optional.empty();
@@ -70,7 +72,9 @@ public class RiskSettingsStore {
             p.setProperty("selMaxLoss", Double.toString(s.selMaxLoss()));
             p.setProperty("selArmed", Boolean.toString(s.selArmed()));
             p.setProperty("selection", String.join("\n", s.selection()));
-            p.setProperty("dryRunBook", Boolean.toString(s.dryRunBook()));
+            p.setProperty("dryRunBook", Boolean.toString(s.mockBook()));
+            p.setProperty("selTarget", Double.toString(s.selTarget()));
+            p.setProperty("target", Double.toString(s.target()));
             try (OutputStream out = Files.newOutputStream(file)) {
                 p.store(out, "kitedash risk settings");
             }

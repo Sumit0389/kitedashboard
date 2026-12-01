@@ -2,11 +2,11 @@ package com.kitedash.stream;
 
 import com.kitedash.auth.AuthService;
 import com.kitedash.auth.KiteSession;
-import com.kitedash.broker.MockBroker;
 import com.kitedash.charges.ChargeService;
 import com.kitedash.market.Index;
 import com.kitedash.market.InstrumentService;
 import com.kitedash.market.OptionChainService;
+import com.kitedash.orders.OpenOrderService;
 import com.kitedash.position.PositionService;
 import com.kitedash.risk.RiskEngine;
 import com.kitedash.ticker.TickerService;
@@ -35,7 +35,7 @@ public class StreamHub {
 
     public record Snapshot(long now, AuthService.Status session, boolean instrumentsReady, String instrumentsError,
                            TickerInfo ticker, RiskEngine.View risk, PositionService.Live positions,
-                           ChargeService.Summary charges, MockBroker.Summary mock, Map<String, OptionChainService.ChainView> chains) {}
+                           ChargeService.Summary charges, int openOrders, Map<String, OptionChainService.ChainView> chains) {}
 
     private final List<SseEmitter> emitters = new CopyOnWriteArrayList<>();
 
@@ -46,10 +46,12 @@ public class StreamHub {
     private final PositionService positions;
     private final OptionChainService chains;
     private final InstrumentService instruments;
-    private final MockBroker mock;
+    private final ChargeService charges;
+    private final OpenOrderService openOrders;
 
     public StreamHub(AuthService auth, KiteSession session, TickerService ticker, RiskEngine risk,
-                     PositionService positions, OptionChainService chains, InstrumentService instruments, MockBroker mock) {
+                     PositionService positions, OptionChainService chains, InstrumentService instruments, ChargeService charges,
+                     OpenOrderService openOrders) {
         this.auth = auth;
         this.session = session;
         this.ticker = ticker;
@@ -57,7 +59,8 @@ public class StreamHub {
         this.positions = positions;
         this.chains = chains;
         this.instruments = instruments;
-        this.mock = mock;
+        this.charges = charges;
+        this.openOrders = openOrders;
     }
 
     public SseEmitter register() {
@@ -100,9 +103,9 @@ public class StreamHub {
                 instruments.error(),
                 new TickerInfo(ticker.isConnected(), ticker.lastTickAgeMs()),
                 risk.view(),
-                active ? risk.book().live() : positions.emptyView(),
-                risk.chargesSummary(),
-                mock.summary(),
+                active ? positions.live() : positions.emptyView(),
+                charges.summary(),
+                active ? openOrders.count() : 0,
                 views);
     }
 }

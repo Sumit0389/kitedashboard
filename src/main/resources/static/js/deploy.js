@@ -49,11 +49,11 @@ function renderMode(s) {
   const dry = s.risk.dryRun;
   box.className = `mode-banner ${dry ? 'dry' : 'live'}`;
   setText(box, dry
-    ? 'Dry run is on. Deploying fills in the Mock Trading tab at live market prices. Nothing is sent to Zerodha.'
+    ? 'Dry run is on. Deploying only writes the two orders to the log; nothing is sent to Zerodha. For paper fills, use the Mock Trading app.'
     : 'Live orders are on. Deploy sends real MARKET orders to Zerodha.');
   // results were priced for a mode; if the mode changes, deploying from them is refused by the server anyway
   document.querySelectorAll('#dp-out button[data-deploy]').forEach((b) => {
-    b.textContent = dry ? 'Deploy (mock)' : 'Deploy live';
+    b.textContent = dry ? 'Deploy (dry run)' : 'Deploy live';
     b.className = dry ? 'btn primary small' : 'btn danger small';
   });
 }
@@ -132,7 +132,7 @@ function renderResults(r) {
     risk.append(el('span', 'risk-note', c.riskNote));
     tr.append(risk);
     const act = el('td');
-    const b = el('button', dry ? 'btn primary small' : 'btn danger small', dry ? 'Deploy (mock)' : 'Deploy live');
+    const b = el('button', dry ? 'btn primary small' : 'btn danger small', dry ? 'Deploy (dry run)' : 'Deploy live');
     b.type = 'button';
     b.dataset.deploy = '1';
     b.addEventListener('click', () => deploy(r, c, b));
@@ -165,8 +165,8 @@ async function deploy(r, c, button) {
         product: lastSearch ? lastSearch.product : 'NRML', dryRun: dry },
     });
     const lines = res.legs.map((l) => `${l.status.toLowerCase()} ${l.side} ${l.qty} ${l.symbol}${l.price > 0 ? ` @ ${fmt.price(l.price)}` : ''}${l.message ? ` (${l.message})` : ''}`);
-    notice($('dp-error'), `${res.summary}. ${lines.join('; ')}`, res.legs.every((l) => l.status === 'FILLED' || l.status === 'PLACED'));
-    toast(res.dryRun ? `Mock ${fmt.int(c.buyStrike)}/${fmt.int(c.sellStrike)} ${kind} deployed. See Mock Trading.` : 'Live orders sent. Check positions.');
+    notice($('dp-error'), `${res.summary}. ${lines.join('; ')}`, res.legs.every((l) => l.status === 'DRY_RUN' || l.status === 'PLACED'));
+    toast(res.dryRun ? `Dry run: ${fmt.int(c.buyStrike)}/${fmt.int(c.sellStrike)} ${kind} logged, nothing sent.` : 'Live orders sent. Check positions.');
   } catch (e) {
     notice($('dp-error'), e.message);
   } finally {

@@ -1,5 +1,6 @@
 package com.kitedash.auth;
 
+import com.kitedash.config.AppProperties;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -12,9 +13,11 @@ public class AuthController {
     public record SessionRequest(String requestToken) {}
 
     private final AuthService auth;
+    private final AppProperties props;
 
-    public AuthController(AuthService auth) {
+    public AuthController(AuthService auth, AppProperties props) {
         this.auth = auth;
+        this.props = props;
     }
 
     /** Browser navigation: sends the user to Zerodha's login page. */
@@ -27,10 +30,20 @@ public class AuthController {
         }
     }
 
-    /** Set this as the Redirect URL of your Kite app. Zerodha calls it after login with the request token. */
+    /**
+     * Set this as the Redirect URL of your Kite app. Zerodha calls it after login with the request token.
+     * A sign-in started from the Mock Trading app carries app=mock (Kite's redirect_params). That token is not used here:
+     * the browser is sent on to the mock app, which creates its own session, and this app's session is left as it is.
+     */
     @GetMapping("/callback")
     public ResponseEntity<Void> callback(@RequestParam(name = "status", required = false) String status,
-                                         @RequestParam(name = "request_token", required = false) String requestToken) {
+                                         @RequestParam(name = "request_token", required = false) String requestToken,
+                                         @RequestParam(name = "app", required = false) String app) {
+        if ("mock".equalsIgnoreCase(app)) {
+            String target = props.mockAppBase() + "/api/auth/callback?status=" + enc(status == null ? "" : status)
+                    + (requestToken == null ? "" : "&request_token=" + enc(requestToken));
+            return redirect(target);
+        }
         if (!"success".equalsIgnoreCase(status) || requestToken == null) {
             return redirect("/?error=" + enc("Zerodha sign-in was cancelled or did not complete."));
         }

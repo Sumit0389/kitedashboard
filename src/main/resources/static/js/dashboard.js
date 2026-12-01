@@ -36,15 +36,20 @@ function buildChainPanel(name) {
   const scroll = el('div', 'scroll');
   const table = el('table');
   table.innerHTML =
-    '<thead><tr><th colspan="2">Calls</th><th class="strike"></th><th colspan="2">Puts</th></tr>' +
-    '<tr><th>OI</th><th>LTP</th><th class="strike">Strike</th><th>LTP</th><th>OI</th></tr></thead>';
+    '<thead><tr><th colspan="3">Calls</th><th class="strike"></th><th colspan="3">Puts</th></tr>' +
+    '<tr><th>OI</th><th>LTP</th><th class="act">Order</th><th class="strike">Strike</th><th class="act">Order</th><th>LTP</th><th>OI</th></tr></thead>';
   const body = el('tbody');
+  // one listener for every B / S button in this panel, so rebuilt rows need no wiring
+  body.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-side]');
+    if (b) quickOrder(name, Number(b.dataset.strike), b.dataset.kind, b.dataset.side, b);
+  });
   table.append(body);
   scroll.append(table);
 
   const empty = el('p', 'empty', 'Loading instruments');
   root.append(head, scroll, empty);
-  root._ = { spot: head.querySelector('.spot'), select, body, empty, key: '' };
+  root._ = { spot: head.querySelector('.spot'), select, body, empty, key: '', expiry: null };
   return root;
 }
 
@@ -54,10 +59,26 @@ function priceCell() {
   return td;
 }
 
+function orderCell(strike, kind) {
+  const td = el('td', 'act');
+  for (const side of ['BUY', 'SELL']) {
+    const b = el('button', `qb ${side === 'BUY' ? 'buy' : 'sell'}`, side === 'BUY' ? 'B' : 'S');
+    b.type = 'button';
+    b.dataset.strike = String(strike);
+    b.dataset.kind = kind;
+    b.dataset.side = side;
+    b.title = `${side} ${fmt.int(strike)} ${kind} at market`;
+    b.setAttribute('aria-label', b.title);
+    td.append(b);
+  }
+  return td;
+}
+
 function buildChainRow(strike) {
   const tr = el('tr');
-  const cells = { ceOi: el('td'), ceLtp: priceCell(), strike: el('td', 'strike', fmt.int(strike)), peLtp: priceCell(), peOi: el('td') };
-  tr.append(cells.ceOi, cells.ceLtp, cells.strike, cells.peLtp, cells.peOi);
+  const cells = { ceOi: el('td'), ceLtp: priceCell(), ceAct: orderCell(strike, 'CE'), strike: el('td', 'strike', fmt.int(strike)),
+    peAct: orderCell(strike, 'PE'), peLtp: priceCell(), peOi: el('td') };
+  tr.append(cells.ceOi, cells.ceLtp, cells.ceAct, cells.strike, cells.peAct, cells.peLtp, cells.peOi);
   tr._cells = cells;
   return tr;
 }
@@ -66,6 +87,7 @@ function renderChain(name, c) {
   const p = $(`chain-${name}`)._;
   setText(p.spot, c && c.spot != null ? fmt.price(c.spot) : '-');
   if (!c) return;
+  p.expiry = c.expiry; // the expiry the rows on screen belong to, used by the B / S buttons
 
   // expiry dropdown
   const want = c.expiries.join(',');
@@ -106,6 +128,48 @@ function renderChain(name, c) {
   });
 }
 
+// ---------------------------------------------------------------- one-click orders from the chain
+
+const pending = new Set(); // contract+side keys with a request in flight, so a double click sends one order
+
+async function quickOrder(name, strike, kind, side, button) {
+  const p = $(`chain-${name}`)._;
+  if (!latest || !p.expiry) { toast('The option chain is still loading.'); return; }
+  const key = `${name}|${p.expiry}|${strike}|${kind}|${side}`;
+  if (pending.has(key)) return;
+  pending.add(key);
+  button.disabled = true;
+  try {
+    const res = await api('/api/orders/quick', {
+      method: 'POST',
+      body: { index: name, expiry: p.expiry, strike, kind, side, lots: Number($('qo-lots').value) || 1, dryRun: latest.risk.dryRun },
+    });
+    toast(res.summary);
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    pending.delete(key);
+    button.disabled = false;
+  }
+}
+
+function renderOrderBar(risk) {
+  const bar = $('qo-bar');
+  bar.classList.toggle('live', !risk.dryRun);
+  setText($('qo-mode'), risk.dryRun
+    ? 'Dry run is on: B and S only write the order to the log.'
+    : 'Live: B and S send a real MARKET order to Zerodha at once, with no confirmation.');
+}
+
+async function initOrderBar() {
+  let max = 50, product = 'NRML';
+  try { const a = await api('/api/app'); max = a.maxLots || max; product = a.product || product; $('mock-link').href = `${a.mockAppUrl}/`; } catch { /* defaults */ }
+  const sel = $('qo-lots');
+  sel.replaceChildren(...Array.from({ length: max }, (_, i) => { const o = el('option', null, String(i + 1)); o.value = String(i + 1); return o; }));
+  sel.value = '1';
+  setText($('qo-product'), `MARKET, ${product}`);
+}
+
 // ---------------------------------------------------------------- positions
 
 let posKey = '';
@@ -113,8 +177,6 @@ function renderPositions(live, risk) {
   $('pos-count').textContent = String(live.openCount);
   const body = $('pos-body');
   $('pos-empty').hidden = live.rows.length > 0;
-  setText($('pos-title'), risk.dryRun ? 'Mock positions (dry run)' : 'Kite positions');
-  setText($('pos-empty'), risk.dryRun ? 'No mock positions. Deploy a strategy with dry run on, or switch dry run off to see Kite positions.' : 'No positions today.');
 
   const sel = new Set(risk.selected.keys);
   const locked = risk.selected.status === 'ARMED' || risk.selected.status === 'EXITING';
@@ -192,25 +254,43 @@ function renderSelected(risk) {
   setText(pnl, n === 0 ? '-' : fmt.signed(s.pnl));
   pnl.className = `sel-pnl ${s.pnl > 0 ? 'gain' : s.pnl < 0 ? 'loss' : ''}`;
   const pill = $('sel-status');
-  setText(pill, STATUS_TEXT[s.status] || s.status);
-  pill.className = `pill ${s.status}`;
+  const profitHit = s.status === 'TRIGGERED' && s.hit === 'PROFIT';
+  setText(pill, profitHit ? 'Target reached' : STATUS_TEXT[s.status] || s.status);
+  pill.className = `pill ${profitHit ? 'PROFIT' : s.status}`;
 
   const limit = s.maxLoss > 0 ? s.maxLoss : null;
-  let help = 'Tick positions in the Positions tab. When their combined loss reaches this limit, only those positions are closed.';
-  if (n > 0 && limit) {
-    help = s.status === 'ARMED'
-      ? `Closes the ticked positions at -${fmt.money(limit)}. ${fmt.money(Math.max(0, limit + s.pnl))} of room left.`
-      : `Saved limit -${fmt.money(limit)}. Not armed.`;
+  const target = s.target > 0 ? s.target : null;
+  let help = 'Tick positions in the Positions tab. They are closed when their combined P&L reaches the max loss or the profit target, whichever comes first.';
+  if (n > 0 && (limit || target)) {
+    const sides = [limit && `-${fmt.money(limit)}`, target && `+${fmt.money(target)}`].filter(Boolean).join(' or ');
+    if (s.status === 'ARMED') {
+      const room = [limit && `${fmt.money(Math.max(0, limit + s.pnl))} to the stop`, target && `${fmt.money(Math.max(0, target - s.pnl))} to the target`]
+        .filter(Boolean).join(', ');
+      help = `Closes the ticked positions at ${sides}, whichever comes first. ${room}.`;
+    } else {
+      help = `Saved: closes at ${sides}. Not armed.`;
+    }
   }
   setText($('sel-help'), help);
 
-  const input = $('sel-max-loss'), locked = s.status === 'ARMED' || s.status === 'EXITING';
+  const locked = s.status === 'ARMED' || s.status === 'EXITING';
+  const input = $('sel-max-loss'), tInput = $('sel-target');
   input.disabled = locked;
+  tInput.disabled = locked;
   if (document.activeElement !== input) input.value = limit ? String(limit) : '';
+  if (document.activeElement !== tInput) tInput.value = target ? String(target) : '';
   const arm = $('sel-arm');
   setText(arm, s.status === 'ARMED' ? 'Disarm' : s.status === 'TRIGGERED' ? 'Re-arm' : 'Arm');
   arm.disabled = busy || s.status === 'EXITING';
   $('sel-exit').disabled = s.status === 'EXITING' || s.openCount === 0;
+}
+
+/** An amount box: blank is 0 (not set), anything else must be a number of zero or more, else NaN. */
+function amount(id) {
+  const t = $(id).value.replace(/,/g, '').trim();
+  if (!t) return 0;
+  const v = Number(t);
+  return Number.isFinite(v) && v >= 0 ? v : NaN;
 }
 
 $('sel-arm').addEventListener('click', async () => {
@@ -221,17 +301,19 @@ $('sel-arm').addEventListener('click', async () => {
     await run(async () => {
       const risk = latest.risk, s = risk.selected;
       if (s.status === 'ARMED') { await api('/api/risk', { method: 'PUT', body: { selArmed: false } }); return; }
-      const value = parseFloat($('sel-max-loss').value.replace(/,/g, ''));
-      if (!(value > 0)) { toast('Enter a max loss for the selected positions above zero.'); return; }
+      const loss = amount('sel-max-loss'), target = amount('sel-target');
+      if (Number.isNaN(loss) || Number.isNaN(target)) { toast('Max loss and profit target must be amounts of zero or more.'); return; }
+      if (!(loss > 0) && !(target > 0)) { toast('Enter a max loss, a profit target, or both.'); return; }
       if (s.keys.length === 0) { toast('Tick at least one open position in the Positions tab first.'); return; }
-      const already = s.pnl <= -value && s.openCount > 0;
+      const already = s.openCount > 0 && ((loss > 0 && s.pnl <= -loss) || (target > 0 && s.pnl >= target));
+      const sides = [loss > 0 && `-${fmt.money(loss)}`, target > 0 && `+${fmt.money(target)}`].filter(Boolean).join(' or ');
       if (already || !risk.dryRun) {
         const text = already
-          ? `The ticked positions are already at ${fmt.signed(s.pnl)}, past this limit. Arming closes them right away.`
-          : `Live orders are on. If the ticked positions reach -${fmt.money(value)}, they are closed at market.`;
+          ? `The ticked positions are already at ${fmt.signed(s.pnl)}, past ${sides}. Arming closes them right away.`
+          : `Live orders are on. When the ticked positions reach ${sides}, they are closed at market.`;
         if (!await confirmDialog(already ? 'Close the ticked positions now?' : 'Arm with live orders?', text, 'Arm')) return;
       }
-      await api('/api/risk', { method: 'PUT', body: { selMaxLoss: value, selArmed: true } });
+      await api('/api/risk', { method: 'PUT', body: { selMaxLoss: loss, selTarget: target, selArmed: true } });
     });
   } finally { busy = false; }
 });
@@ -239,7 +321,7 @@ $('sel-arm').addEventListener('click', async () => {
 $('sel-exit').addEventListener('click', () => run(async () => {
   const dry = latest.risk.dryRun, n = latest.risk.selected.openCount;
   const ok = await confirmDialog('Exit the ticked positions?',
-    dry ? `Dry run: ${n} mock position(s) are squared off in the mock account.` : `Pending orders for them are cancelled and ${n} position(s) are closed at market on Zerodha.`,
+    dry ? `Dry run is on, so this only shows what would be sent for ${n} position(s). Nothing is sent to Zerodha.` : `Pending orders for them are cancelled and ${n} position(s) are closed at market on Zerodha.`,
     'Exit selected');
   if (ok) await api('/api/risk/exit-selected', { method: 'POST' });
 }));
@@ -251,28 +333,32 @@ function renderRisk(risk, live, charges) {
   const counted = risk.includeCharges && charges.enabled ? charges.total : 0;
   const pnl = gross - counted; // the figure compared with the limit
   const limit = risk.maxLoss > 0 ? risk.maxLoss : null;
+  const target = risk.target > 0 ? risk.target : null;
 
-  setText($('pnl-label'), risk.dryRun ? 'Mock account P&L (dry run)' : "Today's P&L across all positions");
   const pnlEl = $('pnl');
   setText(pnlEl, fmt.signed(gross));
   pnlEl.className = `pnl ${gross > 0 ? 'gain' : gross < 0 ? 'loss' : ''}`;
   document.title = `${fmt.signed(gross)} - Kite Dash`;
 
   const pill = $('risk-status');
-  setText(pill, STATUS_TEXT[risk.status] || risk.status);
-  pill.className = `pill ${risk.status}`;
+  const profitHit = risk.status === 'TRIGGERED' && risk.hit === 'PROFIT';
+  setText(pill, profitHit ? 'Target reached' : STATUS_TEXT[risk.status] || risk.status);
+  pill.className = `pill ${profitHit ? 'PROFIT' : risk.status}`;
 
+  // the bar runs from the max loss (left) through break-even (middle) to the profit target (right)
   const track = $('track'), fill = $('fill'), mark = $('mark');
-  if (limit) {
-    const frac = Math.max(-1, Math.min(1, pnl / limit));
+  const idle = risk.status === 'DISARMED';
+  if (limit || target) {
+    const scale = pnl < 0 ? (limit || target) : (target || limit);
+    const frac = Math.max(-1, Math.min(1, pnl / scale));
     track.classList.remove('off');
     track.classList.toggle('losing', frac < 0);
-    track.classList.toggle('idle', risk.status === 'DISARMED');
+    track.classList.toggle('idle', idle);
     mark.style.left = `${50 + frac * 50}%`;
     fill.style.left = `${frac < 0 ? 50 + frac * 50 : 50}%`;
     fill.style.width = `${Math.abs(frac) * 50}%`;
-    setText($('scale-left'), risk.status === 'DISARMED' ? `Saved limit -${fmt.money(limit)} (not armed)` : `Exit at -${fmt.money(limit)}`);
-    setText($('scale-right'), `+${fmt.money(limit)}`);
+    setText($('scale-left'), !limit ? 'No max loss' : idle ? `Saved stop -${fmt.money(limit)} (not armed)` : `Exit at -${fmt.money(limit)}`);
+    setText($('scale-right'), !target ? 'No profit target' : idle ? `Saved target +${fmt.money(target)}` : `Book profit at +${fmt.money(target)}`);
   } else {
     track.classList.add('off');
     setText($('scale-left'), 'Exit line');
@@ -280,17 +366,23 @@ function renderRisk(risk, live, charges) {
   }
 
   let line;
-  if (!limit) line = 'Set a max loss to see how close you are to the exit line.';
-  else if (pnl <= -limit) line = 'At or past the limit.';
-  else if (risk.status === 'DISARMED') line = 'Not armed. Nothing will be closed until you press Arm.';
-  else line = `${fmt.money(limit + pnl)} of room before the exit line${counted ? ', with charges counted' : ''}.`;
+  if (!limit && !target) line = 'Set a max loss, a profit target, or both, to see how close you are.';
+  else if (limit && pnl <= -limit) line = 'At or past the max loss.';
+  else if (target && pnl >= target) line = 'At or past the profit target.';
+  else if (idle) line = 'Not armed. Nothing will be closed until you press Arm.';
+  else {
+    const room = [limit && `${fmt.money(limit + pnl)} to the max loss`, target && `${fmt.money(target - pnl)} to the profit target`].filter(Boolean).join(', ');
+    line = `${room}${counted ? ', with charges counted' : ''}. Whichever comes first closes everything.`;
+  }
   if (risk.status === 'ARMED' && risk.marketHoursOnly && !risk.marketOpen) line += ' The limit is checked once the market opens.';
   if (live.error) line += ` Positions could not refresh: ${live.error}`;
   setText($('headroom'), line);
 
-  const input = $('max-loss'), locked = risk.status === 'ARMED' || risk.status === 'EXITING';
+  const input = $('max-loss'), tInput = $('target'), locked = risk.status === 'ARMED' || risk.status === 'EXITING';
   input.disabled = locked;
+  tInput.disabled = locked;
   if (document.activeElement !== input) input.value = limit ? String(limit) : '';
+  if (document.activeElement !== tInput) tInput.value = target ? String(target) : '';
 
   const arm = $('arm');
   setText(arm, risk.status === 'ARMED' ? 'Disarm' : risk.status === 'TRIGGERED' ? 'Re-arm' : 'Arm');
@@ -336,16 +428,16 @@ function renderReport(risk) {
 
   const exiting = risk.status === 'EXITING' || risk.selected.status === 'EXITING';
   const scope = r.scope === 'SELECTED' ? 'ticked positions' : 'all positions';
-  const head = el('h3', null, exiting ? 'Closing positions' : r.dryRun ? `Mock exit of ${scope} finished, nothing was sent to Zerodha` : `Exit of ${scope} finished`);
+  const head = el('h3', null, exiting ? 'Closing positions' : r.dryRun ? `Dry run of an exit of ${scope} finished, no orders were sent` : `Exit of ${scope} finished`);
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const cancelled = r.cancelledOrders ? ` ${plural(r.cancelledOrders, 'pending order')} cancelled.` : '';
   const summary = el('p', 'muted', r.dryRun
-    ? `${r.reason} at ${fmt.signed(r.pnl)}. ${plural(r.openBefore, 'mock position')} squared off, ${r.stillOpen} still open. See the Mock Trading tab.`
+    ? `${r.reason} at ${fmt.signed(r.pnl)}. ${plural(r.openBefore, 'open position')} would be closed. The orders below were only written to the log.`
     : `${r.reason} at ${fmt.signed(r.pnl)}. ${r.openBefore} open before, ${r.stillOpen < 0 ? 'unknown' : r.stillOpen} still open.${cancelled}`);
   const list = el('ul');
   r.legs.forEach((l) => {
     const li = el('li');
-    const good = l.status === 'PLACED' || l.status === 'FILLED';
+    const good = l.status === 'PLACED' || l.status === 'DRY_RUN';
     const price = l.price > 0 ? ` @ ${fmt.price(l.price)}` : '';
     li.append(el('span', good ? 'ok' : 'bad', l.status.replace('_', ' ').toLowerCase()), el('span', null, `${l.side} ${l.qty} ${l.symbol}${price}`));
     if (l.message) li.append(el('span', 'muted', l.message));
@@ -376,7 +468,8 @@ function render(s) {
   renderHeader(s);
   renderRisk(s.risk, s.positions, s.charges);
   renderPositions(s.positions, s.risk);
-  setText($('mock-count'), String(s.mock.openCount));
+  renderOrderBar(s.risk);
+  setText($('oo-count'), String(s.openOrders));
   INDEXES.forEach((n) => renderChain(n, s.chains[n]));
   live.snapshot = s;
   window.dispatchEvent(new CustomEvent('kd:snapshot', { detail: s }));
@@ -417,25 +510,27 @@ async function armClicked() {
   const risk = latest.risk;
   if (risk.status === 'ARMED') { await api('/api/risk', { method: 'PUT', body: { armed: false } }); return; }
 
-  const value = parseFloat($('max-loss').value.replace(/,/g, ''));
-  if (!(value > 0)) { toast('Enter a max loss above zero.'); return; }
+  const loss = amount('max-loss'), target = amount('target');
+  if (Number.isNaN(loss) || Number.isNaN(target)) { toast('Max loss and profit target must be amounts of zero or more.'); return; }
+  if (!(loss > 0) && !(target > 0)) { toast('Enter a max loss, a profit target, or both.'); return; }
 
   const pnl = latest.positions.totalPnl;
-  const already = pnl <= -value && latest.positions.openCount > 0;
+  const already = latest.positions.openCount > 0 && ((loss > 0 && pnl <= -loss) || (target > 0 && pnl >= target));
+  const sides = [loss > 0 && `-${fmt.money(loss)}`, target > 0 && `+${fmt.money(target)}`].filter(Boolean).join(' or ');
   if (already || !risk.dryRun) {
     const text = already
-      ? `Today's P&L is already ${fmt.signed(pnl)}, past this limit. Arming will close every open position right away.`
-      : `Live orders are on. If P&L reaches -${fmt.money(value)}, every open position is closed at market.`;
+      ? `Today's P&L is already ${fmt.signed(pnl)}, past ${sides}. Arming will close every open position right away.`
+      : `Live orders are on. When P&L reaches ${sides}, every open position is closed at market.`;
     if (!await confirmDialog(already ? 'Close everything now?' : 'Arm with live orders?', text, 'Arm')) return;
   }
-  await api('/api/risk', { method: 'PUT', body: { maxLoss: value, armed: true } });
+  await api('/api/risk', { method: 'PUT', body: { maxLoss: loss, target, armed: true } });
   });
 }
 
 $('exit-all').addEventListener('click', () => run(async () => {
   const dry = latest.risk.dryRun;
   const ok = await confirmDialog('Exit all positions?',
-    dry ? 'Dry run is on: every mock position is squared off in the mock account. Nothing is sent to Zerodha.' : 'Pending orders are cancelled and every open position is closed at market on Zerodha.',
+    dry ? 'Dry run is on, so this only shows what would be sent. Nothing is sent to Zerodha.' : 'Pending orders are cancelled and every open position is closed at market on Zerodha.',
     'Exit all');
   if (ok) await api('/api/risk/exit-all', { method: 'POST' });
 }));
@@ -444,8 +539,8 @@ $('dry-run').addEventListener('change', (e) => run(async () => {
   const wantDry = e.target.checked;
   e.target.checked = !wantDry; // keep the old value until the server confirms
   const text = wantDry
-    ? 'The limits, the Positions tab and Deploy Strategy switch to the mock account. No order goes to Zerodha.'
-    : 'The limits will watch your real Kite positions, and Deploy Strategy and exits will send real orders to Zerodha.';
+    ? 'Exits and Deploy Strategy will only write their orders to the log. Nothing is sent to Zerodha. For paper trading with fills, use the Mock Trading app.'
+    : 'When a limit is hit, or you press Exit or Deploy, real orders are sent to Zerodha.';
   if (!await confirmDialog(wantDry ? 'Switch to dry run?' : 'Switch to live orders?', text, wantDry ? 'Use dry run' : 'Use live orders', !wantDry)) return;
   await api('/api/risk', { method: 'PUT', body: { dryRun: wantDry } });
 }));
@@ -454,7 +549,7 @@ $('count-charges').addEventListener('change', (e) => run(async () => {
   const want = e.target.checked;
   e.target.checked = !want; // keep the old value until the server confirms
   const l = latest, net = l.positions.totalPnl - l.charges.total;
-  if (want && l.risk.status === 'ARMED' && l.positions.openCount > 0 && net <= -l.risk.maxLoss) {
+  if (want && l.risk.status === 'ARMED' && l.risk.maxLoss > 0 && l.positions.openCount > 0 && net <= -l.risk.maxLoss) {
     const ok = await confirmDialog('Close everything now?',
       `With charges counted, today's P&L is ${fmt.signed(net)}, which is past your limit. Turning this on will close every open position right away.`, 'Count charges');
     if (!ok) return;
@@ -467,11 +562,11 @@ $('logout').addEventListener('click', () => run(async () => {
   goToLogin();
 }));
 
-const TABS = [['tab-chain', 'view-chain'], ['tab-pos', 'view-pos'], ['tab-deploy', 'view-deploy'], ['tab-mock', 'view-mock'],
+const TABS = [['tab-chain', 'view-chain'], ['tab-pos', 'view-pos'], ['tab-orders', 'view-orders'], ['tab-deploy', 'view-deploy'],
   ['tab-charges', 'view-charges'], ['tab-analysis', 'view-analysis']];
 let analysisLoaded = false;
 let chargesModule = null;
-let mockModule = null;
+let ordersModule = null;
 for (const [id, view] of TABS) {
   $(id).addEventListener('click', () => {
     for (const [i, v] of TABS) {
@@ -479,12 +574,12 @@ for (const [id, view] of TABS) {
       $(v).hidden = v !== view;
     }
     if (chargesModule) chargesModule.stop();
-    if (mockModule) mockModule.stop();
+    if (ordersModule) ordersModule.stop();
+    if (id === 'tab-orders') {
+      import('./orders.js').then((m) => { ordersModule = m; m.start(); }).catch((e) => toast(`Could not load open orders: ${e.message}`));
+    }
     if (id === 'tab-deploy') {
       import('./deploy.js').then((m) => m.start()).catch((e) => toast(`Could not load the deploy tab: ${e.message}`));
-    }
-    if (id === 'tab-mock') {
-      import('./mock.js').then((m) => { mockModule = m; m.start(); }).catch((e) => toast(`Could not load the mock tab: ${e.message}`));
     }
     if (id === 'tab-charges') {
       import('./charges.js').then((m) => { chargesModule = m; m.start(); }).catch((e) => toast(`Could not load the charges tab: ${e.message}`));
@@ -499,4 +594,5 @@ for (const [id, view] of TABS) {
 // ---------------------------------------------------------------- start
 
 INDEXES.forEach((n) => $('chains').append(buildChainPanel(n)));
+initOrderBar();
 api('/api/auth/status').then((s) => { if (s.state !== 'ACTIVE') goToLogin(); else connect(); }).catch(connect);

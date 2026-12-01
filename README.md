@@ -4,13 +4,16 @@ A local dashboard for Zerodha Kite Connect.
 
 - **Max-loss guard.** Enter a loss limit. When total P&L reaches it, pending orders are cancelled and every open position is closed.
 - **Live option chain.** NIFTY and SENSEX, 5 strikes above and 5 below the current price, re-centring as the market moves.
+- **One-click orders.** Every strike has **B** (buy) and **S** (sell) buttons for its call and its put. Pick the lots at the top (default 1); the order is always MARKET, product from `app.strategy.product`, and it is sent the moment you press, with no confirmation. In dry run it is only logged.
+- **Open orders tab.** Every unfinished order from Kite (placed here, in the Kite app or on the web), refreshed every few seconds. Tick orders and **Cancel selected**, or **Cancel all open**. In dry run, cancels are only logged.
 - **Live positions.** Per-position LTP and P&L over a WebSocket, plus total P&L.
 - **One sign-in a day.** "Sign in with Zerodha" replaces pasting a request token.
 - **Charges and net P&L.** Brokerage, STT, exchange charges, GST, SEBI charges and stamp duty are calculated from your executed orders, for NSE (NIFTY, BANKNIFTY) and BSE (SENSEX) futures and options. The dashboard shows open-position P&L, booked P&L, charges so far, net after charges, and net if everything were closed now.
-- **Two loss limits.** One for all positions, and one for only the positions you tick. Each closes just what it covers.
+- **Two limits, each with a stop-loss and a profit target.** One for all positions, and one for only the positions you tick. Each closes just what it covers, at the max loss or at the profit target, whichever comes first.
 - **Deploy Strategy.** Ratio spreads on NIFTY and SENSEX: search strikes by premium range from live quotes, deploy at market in one click.
-- **Mock trading.** Dry run sends every order to a mock account that fills at live prices, with its own positions, P&L, charges and order book.
-- **Analysis tab (on demand).** Open-interest charts for NIFTY and BANKNIFTY. Nothing runs until you press a button.
+- **Dry run.** While it is on, every order (exits and strategy deploys) is only written to the log. Nothing is sent to Zerodha.
+- **Analysis tab (on demand).** Open-interest charts for NIFTY, BANKNIFTY and SENSEX. Nothing runs until you press a button.
+- **Mock Trading button.** Opens the separate Kite Dash Mock Trading app (`../kitedash-mock`, port 8081) in a new tab. Paper trading lives there, with its own account, data and limits, and cannot touch this app or your real account.
 
 Stack: Spring Boot 4 (Java 21, virtual threads), the official `kiteconnect` 3.5.1 SDK, SQLite for captured data, and a build-free frontend (plain HTML, CSS and ES modules served by Spring Boot).
 
@@ -34,6 +37,7 @@ Stack: Spring Boot 4 (Java 21, virtual threads), the official `kiteconnect` 3.5.
    ```powershell
    .\mvnw.cmd spring-boot:run
    ```
+   After pulling a change that removes classes (like the move of mock trading to its own app), run `.\mvnw.cmd clean spring-boot:run` once so old compiled classes are not picked up.
 4. Open **http://127.0.0.1:8080** and sign in with Zerodha.
 
 ## Every morning
@@ -42,21 +46,22 @@ Open the page and click **Sign in with Zerodha**. If your session is still valid
 
 ## Using the loss guard
 
-1. Type a **Max loss** (for example 5000) and click **Arm**.
+1. Type a **Max loss** (for example 5000), a **Book profit at** target (for example 10000), or both, and click **Arm**. Leave a box empty to not use that side.
 2. The big number is today's total P&L (closed plus open positions). The runway bar shows where it sits between break-even and the exit line.
-3. At `P&L <= -Max loss` the app cancels pending orders, buys back short legs first (frees margin), then sells long legs, and shows a report of every order.
-4. The state then stays at **Limit reached** until you press **Re-arm**. It never fires twice.
+3. At `P&L <= -Max loss`, or at `P&L >= +Book profit`, the app cancels pending orders, buys back short legs first (frees margin), then sells long legs, and shows a report of every order. Whichever is reached first fires; the other is then off.
+4. The state then stays at **Limit reached** (or **Target reached**) until you press **Re-arm**. It never fires twice.
+5. The exit uses MARKET orders, so the profit actually booked can be a little below the target. The target is where closing starts, not a guaranteed amount.
 
 ### Selected positions limit
 A second, independent limit covers only the positions you tick in the Positions tab.
 1. Tick the positions (the header box ticks every open one).
-2. Enter **Max loss, selected** and click **Arm**. The row shows the combined P&L of the ticked positions.
-3. When that combined P&L reaches `-Max loss`, only the ticked positions are closed (and only their pending orders cancelled). Everything else stays open.
+2. Enter **Max loss, selected**, **Book profit at**, or both (for example 500 and 1000), and click **Arm**. The row shows the combined P&L of the ticked positions and the room left to each side.
+3. When that combined P&L reaches `-Max loss` or `+Book profit`, whichever comes first, only the ticked positions are closed (and only their pending orders cancelled). Everything else stays open.
 4. Ticks are locked while this limit is armed. **Exit selected** closes them by hand at any time.
 
 Both limits can be armed together. Exits never overlap: if both fire, the second one waits and then closes whatever is still open.
 
-**The app starts in dry-run mode every time.** In dry run every order goes to the mock account instead of Zerodha (see Mock Trading below). Test the whole flow that way first, then untick **Dry run** (you are asked to confirm). Dry run is deliberately not remembered across restarts.
+**The app starts in dry-run mode every time.** In dry run the limits still watch your real positions, but every order they would send is only written to the log and shown in the report as `dry run`. Test the whole flow that way first, then untick **Dry run** (you are asked to confirm). Dry run is deliberately not remembered across restarts. For paper trading with fills, use the separate Mock Trading app.
 
 If you arm while P&L is already past the limit, positions are closed immediately. The UI asks you to confirm that.
 
@@ -83,7 +88,8 @@ If you arm while P&L is already past the limit, positions are closed immediately
 | `app.push.interval-ms` | `500` | Dashboard refresh rate |
 | `app.charges.enabled` | `true` | Track charges from executed orders |
 | `app.charges.*` | Zerodha's current rates | Brokerage, STT, exchange, GST, SEBI and stamp rates (NSE and BSE) |
-| `app.capture.indices` | `NIFTY,BANKNIFTY` | Indices whose open interest is captured |
+| `app.capture.indices` | `NIFTY,BANKNIFTY,SENSEX` | Indices whose open interest is captured |
+| `app.mock-app-url` | `http://127.0.0.1:8081` | The Mock Trading app: header button, and where its Zerodha sign-ins are handed on |
 | `app.capture.interval-minutes` | `5` | Snapshot interval |
 | `app.capture.range-percent` | `10` | Strikes within this % of spot are stored |
 | `app.strategy.default-lots` | `2` | Lots pre-filled in Deploy Strategy |
@@ -109,7 +115,7 @@ Everything here is on demand. The only background work is the small open-interes
 - **Capture (quiet, automatic).** While the app is running, you are signed in and the market is open, one snapshot of each configured index is stored every 5 minutes (plus one at 15:29 for the close). It costs one LTP call and a few quote calls per index, with no WebSocket and no computation. Data goes to `data/kitedash.db` and is kept for 400 days. Turn it off with `app.capture.enabled: false`.
 - **Analyze open interest.** Pick the index, expiry and what to compare with (market open, 30 minutes ago, 1 hour ago, previous close). The app takes one fresh snapshot, then shows total call and put OI, the put/call ratio (overall and near the money), the floor (most put OI), ceiling (most call OI) and max pain, three charts (OI by strike, change in OI by strike, totals through the day), and a plain-language read that classifies each big move as writing, buying, short covering or unwinding.
 - Only the days the app was running are captured. The first day has no "previous close", and the timeline needs at least three snapshots.
-- Add `SENSEX` to `app.capture.indices` to capture it too.
+- NIFTY, BANKNIFTY and SENSEX are captured. Remove one from `app.capture.indices` to stop capturing it.
 
 ## Deploy Strategy tab
 
@@ -117,16 +123,15 @@ Everything here is on demand. The only background work is the small open-interes
 - **Rule, always:** buy the strike nearer the index, sell more of the strike farther away, on the out-of-the-money side (call side: sell strike above the buy strike; put side: sell strike below). The server refuses any pair that breaks it.
 - Choose the index (NIFTY 50 or SENSEX), expiry, **credit or debit**, **call or put side**, ratio (1:2, 1:3 or 2:3), the premium range in index points per set (for example credit 5 to 15), how many strikes up and down from ATM to consider, lots (default 2) and product (NRML or MIS).
 - **Find strikes** fetches live quotes for that window in one call and lists every buy/sell pair whose net premium is inside the range, closest to the middle of the range first. Each row shows both legs with LTP and the best ask/bid, net per set and in rupees, max profit (at the sell strike at expiry), breakevens, and where the unlimited-risk side starts.
-- **Deploy** sends both legs at MARKET, buy leg first, then the sell leg. In dry run they fill in the Mock Trading tab; with live orders on you are asked to confirm, and the sell leg is not sent if the buy leg fails. If dry run was switched after you searched, deploy is refused until you search again.
+- **Deploy** sends both legs at MARKET, buy leg first, then the sell leg. In dry run both orders are only logged; with live orders on you are asked to confirm, and the sell leg is not sent if the buy leg fails. If dry run was switched after you searched, deploy is refused until you search again.
 - The extra sold options are naked. Protect the trade with the selected-positions limit.
 
-## Mock Trading tab and dry run
+## Dry run and the Mock Trading app
 
-- **Dry run (the header checkbox) is on at every start.** While it is on, nothing is sent to Zerodha: strategy deploys, loss-limit exits and manual exits all go to the **mock account**.
-- Mock orders fill immediately at the live market price (best ask for a buy, best bid for a sell, else last price), are stored in `data/kitedash.db` and survive restarts. Positions are netted per symbol and product, with booked P&L by average cost and charges priced with the same Zerodha formulas.
-- In dry run the P&L card, the Positions tab and both loss limits show and watch the **mock** positions, so you can test a stop-loss end to end during market hours. Mock limits are checked at any time of day.
-- The Mock Trading tab shows mock P&L, positions with live prices and a square-off button each, and the full order book. **Reset mock account** deletes every mock order.
-- Switching between dry run and live orders is refused while either limit is armed, and it clears the ticked positions (they belong to the other account).
+- **Dry run (the header checkbox) is on at every start.** While it is on, nothing is sent to Zerodha: strategy deploys, loss-limit exits and manual exits are written to the log (`DRY RUN ... would send MARKET ...`) and listed in the report. No pending orders are cancelled.
+- The P&L card, the Positions tab and both limits always show and watch your **real** Kite positions, in dry run too. The ticked positions are the same in both modes.
+- Paper trading moved to its own app, **Kite Dash Mock Trading**, in `../kitedash-mock`. It runs on port 8081 with its own data folder, its own loss limits and ticks, and no code that can place a real order. The **Mock Trading** button in the header opens it. See its README.
+- Mock orders from before the split are still in the `mock_order` table of `data/kitedash.db`; this app no longer reads them.
 
 ## Safety notes
 
@@ -143,9 +148,10 @@ auth/      Kite login, session holder, the single gateway for Kite REST calls
 ticker/    KiteTicker wrapper, subscription manager, tick cache
 market/    instruments cache, option-chain window, endpoints
 charges/   Zerodha charge formulas, order-history pricing, endpoint
-store/     SQLite access (open-interest snapshots, mock orders)
-broker/    order routing (mock or Zerodha), mock account, quotes, live order placement
+store/     SQLite access (open-interest snapshots)
+broker/    order routing (dry-run log or Zerodha), quotes, live order placement
 deploy/    Deploy Strategy tab: ratio spread search and deploy
+orders/    option-chain BUY / SELL buttons, open orders and cancelling
 capture/   quiet background open-interest capture
 oi/        open-interest analysis (pure maths, service, endpoints)
 position/  position snapshot, live P&L, endpoints
@@ -160,17 +166,19 @@ static/    index.html (sign in), dashboard.html, css, js
 | Method and path | Purpose |
 |---|---|
 | `GET /api/auth/login` | Redirects to Zerodha's login |
-| `GET /api/auth/callback` | Redirect target registered in the Kite console |
+| `GET /api/auth/callback` | Redirect target registered in the Kite console. With `app=mock` it forwards the token to the Mock Trading app |
 | `POST /api/auth/session` | Fallback: `{ "requestToken": "..." }` (token or full URL) |
 | `GET /api/auth/status`, `POST /api/auth/logout` | Session state, sign out |
 | `GET /api/stream` | Server-Sent Events: combined snapshot (`event: snapshot`) |
-| `GET /api/risk`, `PUT /api/risk` | Read or set `{ maxLoss, armed, dryRun, includeCharges, selMaxLoss, selArmed, selection }` |
+| `GET /api/risk`, `PUT /api/risk` | Read or set `{ maxLoss, target, armed, dryRun, includeCharges, selMaxLoss, selTarget, selArmed, selection }` (0 clears a max loss or target) |
 | `POST /api/risk/exit-selected` | Manual exit of the ticked positions |
 | `GET /api/strategy/options` | Indices, expiries, lot sizes, ratios and defaults |
 | `POST /api/strategy/ratio-spread/search` | Candidate pairs `{ index, expiry, side, type, ratio, minPremium, maxPremium, strikes, lots }` |
 | `POST /api/strategy/ratio-spread/deploy` | Send one pair at market `{ index, expiry, side, ratio, lots, buySymbol, sellSymbol, product, dryRun }` |
-| `GET /api/mock/orders`, `GET /api/mock/positions` | Mock order book and positions |
-| `POST /api/mock/exit`, `POST /api/mock/reset` | Square off one (`{ key }`) or all mock positions; wipe the mock account |
+| `GET /api/app` | Where the Mock Trading app lives, product and max lots for the chain buttons |
+| `POST /api/orders/quick` | Chain button: `{ index, expiry, strike, kind: CE\|PE, side: BUY\|SELL, lots, dryRun }`, one MARKET order |
+| `GET /api/orders/open?fresh=` | Unfinished orders from Kite |
+| `POST /api/orders/cancel`, `POST /api/orders/cancel-all` | Cancel `{ orderIds: [...] }`, or every cancellable open order |
 | `POST /api/risk/exit-all` | Manual exit |
 | `GET /api/option-chain/{NIFTY\|SENSEX}`, `PUT .../expiry` | Chain view, choose expiry |
 | `GET /api/positions` | Positions with live P&L, split into booked and open |

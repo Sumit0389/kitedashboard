@@ -117,6 +117,7 @@ main { max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; display: grid
 .pill.ARMED { background: var(--gain-tint); color: var(--gain); border-color: transparent; }
 .pill.EXITING { background: var(--loss-tint); color: var(--loss); border-color: transparent; animation: pulse 1s ease-in-out infinite; }
 .pill.TRIGGERED { background: var(--loss); color: #fff; border-color: transparent; }
+.pill.PROFIT { background: var(--gain); color: #fff; border-color: transparent; }
 @keyframes pulse { 50% { opacity: .45; } }
 .controls { display: flex; gap: 10px; align-items: flex-end; margin-left: auto; flex-wrap: wrap; }
 
@@ -254,7 +255,7 @@ th.check, td.check { width: 36px; text-align: center; }
 td.check input, th.check input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
 tr.picked td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 
-/* ---------- deploy and mock ---------- */
+/* ---------- deploy ---------- */
 .mode-banner { padding: 11px 14px; border-radius: var(--radius-s); margin-bottom: 16px; font-weight: 600; }
 .mode-banner.dry { background: var(--sunken); border: 1px solid var(--line); }
 .mode-banner.live { background: var(--loss-tint); color: var(--loss); }
@@ -273,3 +274,18 @@ td .risk-note { display: block; color: var(--warn); font-size: 12px; white-space
 .st-FILLED { color: var(--gain); font-weight: 600; }
 .st-REJECTED { color: var(--loss); font-weight: 600; }
 .panel > .fineprint { padding: 10px 16px 14px; white-space: normal; }
+
+/* ---------- one-click orders in the option chain ---------- */
+.qo-bar { align-items: center; }
+.qo-type { font-weight: 650; padding: 4px 10px; border-radius: var(--radius-s); background: var(--sunken); border: 1px solid var(--line); }
+.qo-mode { color: var(--muted); }
+.qo-bar.live .qo-mode { color: var(--loss); font-weight: 650; }
+th.act, td.act { width: 1%; white-space: nowrap; text-align: center; padding-left: 4px; padding-right: 4px; }
+.qb { font: inherit; font-size: 12px; font-weight: 700; line-height: 1; padding: 4px 7px; margin: 0 2px; border-radius: 5px;
+  border: 1px solid currentColor; background: transparent; cursor: pointer; }
+.qb.buy { color: var(--gain); }
+.qb.sell { color: var(--loss); }
+.qb.buy:hover { background: var(--gain); color: var(--panel); }
+.qb.sell:hover { background: var(--loss); color: var(--panel); }
+.qb:disabled { opacity: .45; cursor: progress; }
+.qb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

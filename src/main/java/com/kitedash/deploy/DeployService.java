@@ -18,8 +18,8 @@ import java.time.LocalDate;
 import java.util.*;
 
 /**
- * The Deploy Strategy tab. Search builds candidate trades from live quotes; deploy sends them at market,
- * to the mock account in dry run and to Zerodha otherwise.
+ * The Deploy Strategy tab. Search builds candidate trades from live quotes; deploy sends them at market to Zerodha,
+ * or, in dry run, only writes them to the log.
  */
 @Service
 public class DeployService {
@@ -156,7 +156,9 @@ public class DeployService {
                 ratio[0] * sets, buy.symbol(), ratio[1] * sets, sell.symbol());
         List<Leg> legs = router.sequential(specs, dryRun, props.strategy().tag(), source);
         boolean allOk = legs.stream().allMatch(Leg::ok);
-        String summary = (dryRun ? "Mock: " : "Live: ") + (allOk ? "both legs " + (dryRun ? "filled" : "sent") : "not every leg went through, check the legs below");
+        String summary = dryRun
+                ? "Dry run: nothing was sent to Zerodha, both legs were only logged"
+                : "Live: " + (allOk ? "both legs sent" : "not every leg went through, check the legs below");
         return new DeployResult(dryRun, summary, legs, System.currentTimeMillis());
     }
 

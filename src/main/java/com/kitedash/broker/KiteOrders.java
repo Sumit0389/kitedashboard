@@ -1,6 +1,7 @@
 package com.kitedash.broker;
 
 import com.kitedash.auth.KiteSession;
+import com.kitedash.common.Errors;
 import com.kitedash.config.AppProperties;
 import com.zerodhatech.kiteconnect.utils.Constants;
 import com.zerodhatech.models.BulkOrderResponse;
@@ -47,16 +48,24 @@ public class KiteOrders {
             pace();
             List<String> ids = new ArrayList<>();
             List<String> problems = new ArrayList<>();
-            if (props.risk().autoSlice()) {
+            // A normal order first: Kite's auto-slice call refuses any quantity below the exchange freeze limit
+            // ("Quantity should be greater than or equal to 1755 for order slicing"), so it is only used when
+            // the normal order is refused for being above that limit.
+            Order o;
+            try {
+                o = session.call(k -> k.placeOrder(op, Constants.VARIETY_REGULAR));
+            } catch (Errors.KiteApi e) {
+                if (!props.risk().autoSlice() || !aboveFreezeLimit(e.getMessage())) throw e;
+                log.warn("{} {} {} is above the freeze limit ({}). Sending it as an auto-sliced order.", s.side(), s.qty(), s.symbol(), e.getMessage());
+                pace();
                 List<BulkOrderResponse> responses = session.call(k -> k.placeAutoSliceOrder(op, Constants.VARIETY_REGULAR));
                 for (BulkOrderResponse r : responses) {
                     if (r.orderId != null) ids.add(r.orderId);
                     if (r.bulkOrderError != null) problems.add(r.bulkOrderError.message);
                 }
-            } else {
-                Order o = session.call(k -> k.placeOrder(op, Constants.VARIETY_REGULAR));
-                if (o != null && o.orderId != null) ids.add(o.orderId);
+                o = null;
             }
+            if (o != null && o.orderId != null) ids.add(o.orderId);
             String status = problems.isEmpty() ? "PLACED" : ids.isEmpty() ? "FAILED" : "PARTIAL";
             return new Leg(s.symbol(), s.side(), s.qty(), status, String.join(",", ids), 0, String.join("; ", problems));
         } catch (InterruptedException e) {
@@ -66,6 +75,13 @@ public class KiteOrders {
             log.error("Order failed for {} {} {}: {}", s.side(), s.qty(), s.symbol(), e.getMessage());
             return new Leg(s.symbol(), s.side(), s.qty(), "FAILED", "", 0, e.getMessage());
         }
+    }
+
+    /** True when Kite refused a normal order because its quantity is above the exchange freeze limit. */
+    static boolean aboveFreezeLimit(String message) {
+        if (message == null) return false;
+        String m = message.toLowerCase(java.util.Locale.ROOT);
+        return m.contains("freeze") || m.contains("slic");
     }
 
     /** Spaces order calls at least orderIntervalMs apart across all threads. */

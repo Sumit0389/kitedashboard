@@ -11,14 +11,15 @@ server:
 
 app:
   data-dir: ./data           # stores today's max-loss setting so a restart does not lose it
+  mock-app-url: http://127.0.0.1:8081   # the separate Mock Trading app: header button, and where its Zerodha sign-ins are handed on
   kite:
     api-key: ${KITE_API_KEY:}
     api-secret: ${KITE_API_SECRET:}
   risk:
-    dry-run: true            # SAFE DEFAULT: log the exit orders instead of placing them. Switch off in the UI
+    dry-run: true            # SAFE DEFAULT: log every order (exits and strategy deploys) instead of placing it. Switch off in the UI
     market-hours-only: true  # only evaluate the limit between market open and close (IST)
     market-protection: -1    # -1 lets Kite apply automatic market protection to MARKET exit orders
-    auto-slice: true         # lets Kite split quantities above the exchange freeze limit
+    auto-slice: true         # orders go as normal orders; one refused for being above the freeze limit is re-sent auto-sliced
     max-exit-retries: 2      # extra passes if a position is still open after the exit orders
     stale-tick-ms: 4000      # if a position's tick is older than this, fall back to the REST price
     positions-refresh-ms: 3000
@@ -36,7 +37,7 @@ app:
   capture:
     enabled: true            # quiet background snapshots of option open interest (needs the app running and signed in)
     interval-minutes: 5
-    indices: NIFTY,BANKNIFTY # add SENSEX here to capture it too
+    indices: NIFTY,BANKNIFTY,SENSEX
     expiries: 2              # nearest N expiries
     range-percent: 10        # strikes within +/- this % of spot are stored
     retention-days: 400

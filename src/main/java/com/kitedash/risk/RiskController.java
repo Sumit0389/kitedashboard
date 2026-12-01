@@ -16,7 +16,7 @@ public class RiskController {
         return risk.view();
     }
 
-    /** Body: any of { maxLoss, armed, dryRun, includeCharges, selMaxLoss, selArmed, selection: ["SYMBOL|PRODUCT", ...] } */
+    /** Body: any of { maxLoss, target, armed, dryRun, includeCharges, selMaxLoss, selTarget, selArmed, selection: ["SYMBOL|PRODUCT", ...] } */
     @PutMapping
     public RiskEngine.View update(@RequestBody RiskEngine.Update body) {
         return risk.configure(body);

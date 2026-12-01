@@ -13,6 +13,7 @@
     <span class="status"><span class="dot" id="tick-dot"></span><span id="tick-text">Connecting</span></span>
     <span class="status" id="who"></span>
     <span class="status" id="clock"></span>
+    <a class="btn" id="mock-link" href="http://127.0.0.1:8081/" target="_blank" rel="noopener" title="Opens the separate Mock Trading app. It has its own account and cannot place real orders.">Mock Trading &#8599;</a>
     <label class="switch" id="dry-switch"><input type="checkbox" id="dry-run" checked><span id="dry-label">Dry run</span></label>
     <button class="btn ghost" id="logout" type="button">Sign out</button>
   </header>
@@ -28,6 +29,9 @@
         <div class="controls">
           <label class="field">Max loss (&#8377;)
             <input type="text" id="max-loss" inputmode="decimal" placeholder="5000" autocomplete="off">
+          </label>
+          <label class="field">Book profit at (&#8377;)
+            <input type="text" id="target" inputmode="decimal" placeholder="10000" autocomplete="off">
           </label>
           <button class="btn primary" id="arm" type="button">Arm</button>
           <button class="btn danger" id="exit-all" type="button">Exit all positions</button>
@@ -63,10 +67,13 @@
           <span class="sel-pnl" id="sel-pnl">&#8377;0.00</span>
           <span><span class="pill" id="sel-status">Not armed</span></span>
         </div>
-        <p class="muted sel-help" id="sel-help">Tick positions in the Positions tab. When their combined loss reaches this limit, only those positions are closed.</p>
+        <p class="muted sel-help" id="sel-help">Tick positions in the Positions tab. They are closed when their combined P&amp;L reaches the max loss or the profit target, whichever comes first.</p>
         <div class="controls">
           <label class="field">Max loss, selected (&#8377;)
-            <input type="text" id="sel-max-loss" inputmode="decimal" placeholder="2000" autocomplete="off">
+            <input type="text" id="sel-max-loss" inputmode="decimal" placeholder="500" autocomplete="off">
+          </label>
+          <label class="field">Book profit at (&#8377;)
+            <input type="text" id="sel-target" inputmode="decimal" placeholder="1000" autocomplete="off">
           </label>
           <button class="btn primary" id="sel-arm" type="button">Arm</button>
           <button class="btn danger" id="sel-exit" type="button">Exit selected</button>
@@ -80,13 +87,18 @@
       <div class="tabs" role="tablist">
         <button class="tab" role="tab" id="tab-chain" aria-selected="true" aria-controls="view-chain">Option chain</button>
         <button class="tab" role="tab" id="tab-pos" aria-selected="false" aria-controls="view-pos">Positions<span class="count" id="pos-count">0</span></button>
+        <button class="tab" role="tab" id="tab-orders" aria-selected="false" aria-controls="view-orders">Open orders<span class="count" id="oo-count">0</span></button>
         <button class="tab" role="tab" id="tab-deploy" aria-selected="false" aria-controls="view-deploy">Deploy Strategy</button>
-        <button class="tab" role="tab" id="tab-mock" aria-selected="false" aria-controls="view-mock">Mock Trading<span class="count" id="mock-count">0</span></button>
         <button class="tab" role="tab" id="tab-charges" aria-selected="false" aria-controls="view-charges">Charges</button>
         <button class="tab" role="tab" id="tab-analysis" aria-selected="false" aria-controls="view-analysis">Analysis</button>
       </div>
 
       <section id="view-chain" role="tabpanel" aria-labelledby="tab-chain" style="margin-top:20px">
+        <div class="toolbar qo-bar" id="qo-bar">
+          <label class="field">Lots <select id="qo-lots"><option value="1">1</option></select></label>
+          <span class="qo-type" id="qo-product">MARKET</span>
+          <span class="qo-mode" id="qo-mode"></span>
+        </div>
         <div class="chains" id="chains"></div>
       </section>
 
@@ -107,6 +119,30 @@
             </table>
           </div>
           <p class="empty" id="pos-empty">No positions today.</p>
+        </div>
+      </section>
+
+      <section id="view-orders" role="tabpanel" aria-labelledby="tab-orders" hidden style="margin-top:20px">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Open orders</h2>
+            <span class="muted" id="oo-note">From Kite, every few seconds.</span>
+            <span class="head-actions">
+              <button class="btn" id="oo-cancel-sel" type="button" disabled>Cancel selected</button>
+              <button class="btn danger" id="oo-cancel-all" type="button" disabled>Cancel all open</button>
+            </span>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead><tr>
+                <th class="check"><input type="checkbox" id="oo-all" aria-label="Select all cancellable orders"></th>
+                <th class="left">Time</th><th class="left">Instrument</th><th class="left">Side</th><th>Qty</th><th>Filled</th>
+                <th class="left">Type</th><th class="left">Product</th><th>Price</th><th>Trigger</th><th class="left">Status</th><th class="left">Order ID</th>
+              </tr></thead>
+              <tbody id="oo-body"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="oo-empty">No open orders.</p>
         </div>
       </section>
 
@@ -148,43 +184,6 @@
         </div>
         <div id="dp-error" role="alert" style="margin-top:16px"></div>
         <div id="dp-out" style="margin-top:16px"></div>
-      </section>
-
-      <section id="view-mock" role="tabpanel" aria-labelledby="tab-mock" hidden style="margin-top:20px">
-        <div class="stack">
-          <div class="stat-grid" id="mk-stats"></div>
-          <div class="panel">
-            <div class="panel-head">
-              <h2>Mock positions</h2>
-              <span class="muted">Live prices, filled at market. Nothing here reaches Zerodha.</span>
-              <span class="head-actions">
-                <button class="btn danger" id="mk-exit-all" type="button">Square off all</button>
-                <button class="btn" id="mk-reset" type="button">Reset mock account</button>
-              </span>
-            </div>
-            <div class="scroll">
-              <table>
-                <thead><tr>
-                  <th class="left">Instrument</th><th class="left">Product</th><th>Qty</th><th>Avg price</th><th>LTP</th><th>P&amp;L</th><th></th>
-                </tr></thead>
-                <tbody id="mk-pos"></tbody>
-              </table>
-            </div>
-            <p class="empty" id="mk-pos-empty">No mock positions. Deploy a strategy with dry run on to see it here.</p>
-          </div>
-          <div class="panel">
-            <div class="panel-head"><h2>Mock order book</h2><span class="muted" id="mk-orders-note"></span></div>
-            <div class="scroll">
-              <table>
-                <thead><tr>
-                  <th class="left">Time</th><th class="left">Order</th><th class="left">Source</th><th class="left">Instrument</th><th class="left">Side</th><th>Qty</th><th>Fill price</th><th class="left">Status</th><th class="left">Note</th>
-                </tr></thead>
-                <tbody id="mk-orders"></tbody>
-              </table>
-            </div>
-            <p class="empty" id="mk-orders-empty">No mock orders yet.</p>
-          </div>
-        </div>
       </section>
 
       <section id="view-charges" role="tabpanel" aria-labelledby="tab-charges" hidden style="margin-top:20px">

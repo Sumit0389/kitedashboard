@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * A set of positions the loss guard can watch and close: the real Kite account, or the mock account used in dry run.
+ * A set of positions the loss guard can watch and close: the real Kite account.
  * A position is identified by its key, "TRADINGSYMBOL|PRODUCT", because Kite nets positions per symbol and product.
  */
 public interface PositionBook {
