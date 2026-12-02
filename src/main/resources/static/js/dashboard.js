@@ -595,4 +595,9 @@ for (const [id, view] of TABS) {
 
 INDEXES.forEach((n) => $('chains').append(buildChainPanel(n)));
 initOrderBar();
-api('/api/auth/status').then((s) => { if (s.state !== 'ACTIVE') goToLogin(); else connect(); }).catch(connect);
+api('/api/auth/status').then((s) => {
+  if (s.state !== 'ACTIVE') { goToLogin(); return; }
+  connect();
+  // "Run Premium Drop today?" once a day after sign-in
+  import('./premium.js').then((m) => m.askIfNeeded()).catch(() => {});
+}).catch(connect);

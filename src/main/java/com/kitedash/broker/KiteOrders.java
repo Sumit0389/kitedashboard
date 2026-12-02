@@ -77,6 +77,30 @@ public class KiteOrders {
         }
     }
 
+    /**
+     * Places one stop-loss limit (SL) order: it triggers at triggerPrice and is then a limit order at price.
+     * Exchanges do not accept SL-M on index options, so the limit sits a little beyond the trigger.
+     * Returns the order id; throws with Kite's message when refused.
+     */
+    public String placeStopLoss(OrderSpec s, double triggerPrice, double price, String tag) throws InterruptedException {
+        OrderParams op = new OrderParams();
+        op.exchange = s.exchange();
+        op.tradingsymbol = s.symbol();
+        op.transactionType = s.buy() ? Constants.TRANSACTION_TYPE_BUY : Constants.TRANSACTION_TYPE_SELL;
+        op.quantity = s.qty();
+        op.product = s.product();
+        op.orderType = Constants.ORDER_TYPE_SL;
+        op.triggerPrice = triggerPrice;
+        op.price = price;
+        op.validity = Constants.VALIDITY_DAY;
+        op.tag = tag;
+        pace();
+        Order o = session.call(k -> k.placeOrder(op, Constants.VARIETY_REGULAR));
+        if (o == null || o.orderId == null) throw new Errors.KiteApi("Kite returned no order id", 500);
+        log.warn("Stop-loss {} {} {} trigger {} limit {} placed: {}", s.side(), s.qty(), s.symbol(), triggerPrice, price, o.orderId);
+        return o.orderId;
+    }
+
     /** True when Kite refused a normal order because its quantity is above the exchange freeze limit. */
     static boolean aboveFreezeLimit(String message) {
         if (message == null) return false;

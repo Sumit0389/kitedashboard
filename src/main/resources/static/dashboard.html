@@ -148,6 +148,11 @@
 
       <section id="view-deploy" role="tabpanel" aria-labelledby="tab-deploy" hidden style="margin-top:20px">
         <div class="mode-banner" id="dp-mode"></div>
+        <div class="subtabs" role="tablist" aria-label="Strategies">
+          <button class="subtab" role="tab" id="st-ratio" aria-selected="true" aria-controls="dp-ratio-view" type="button">Ratio Spread</button>
+          <button class="subtab" role="tab" id="st-pd" aria-selected="false" aria-controls="pd-view" type="button">Premium Drop</button>
+        </div>
+        <div id="dp-ratio-view" role="tabpanel" aria-labelledby="st-ratio">
         <div class="card">
           <div class="dp-head">
             <h2>Ratio Spread</h2>
@@ -184,6 +189,41 @@
         </div>
         <div id="dp-error" role="alert" style="margin-top:16px"></div>
         <div id="dp-out" style="margin-top:16px"></div>
+        </div>
+        <div id="pd-view" role="tabpanel" aria-labelledby="st-pd" hidden>
+          <div class="card">
+            <div class="dp-head">
+              <h2>Premium Drop</h2>
+              <span class="muted">Marks a call and a put at the start time and sells the first one that falls 10%, with a stop-loss at the mark.</span>
+            </div>
+            <form class="toolbar dp-form pd-form" id="pd-form" autocomplete="off">
+              <label class="field">Instrument
+                <select id="pd-index"><option value="NIFTY">NIFTY 50</option><option value="SENSEX">SENSEX</option></select>
+              </label>
+              <label class="field">Start time <input type="time" id="pd-start" min="09:15" max="14:29" step="60" value="09:30"></label>
+              <label class="field">Lots <select id="pd-lots"></select></label>
+              <div class="field pd-fixed"><span>Product</span><b>NRML</b></div>
+              <button class="btn" id="pd-save" type="submit">Save settings</button>
+              <label class="switch pd-run"><input type="checkbox" id="pd-run"> Run today</label>
+            </form>
+            <p class="note muted" id="pd-rule"></p>
+          </div>
+          <div class="card pd-status">
+            <div class="pd-status-head">
+              <span class="pd-phase" id="pd-phase">-</span>
+              <span class="muted" id="pd-countdown"></span>
+              <button class="btn danger small" id="pd-stop" type="button" hidden>Stop strategy</button>
+            </div>
+            <p id="pd-message"></p>
+            <div class="pd-sides" id="pd-sides"></div>
+            <div id="pd-trade"></div>
+          </div>
+          <div id="pd-error" role="alert" class="pd-gap"></div>
+          <div class="panel pd-gap">
+            <div class="panel-head"><h2>Event log</h2><span class="muted">Today, newest first</span></div>
+            <ol class="pd-log" id="pd-log"></ol>
+          </div>
+        </div>
       </section>
 
       <section id="view-charges" role="tabpanel" aria-labelledby="tab-charges" hidden style="margin-top:20px">
@@ -221,6 +261,23 @@
     <div class="actions">
       <button class="btn" id="c-cancel" type="button">Cancel</button>
       <button class="btn danger" id="c-ok" type="button">Confirm</button>
+    </div>
+  </dialog>
+  <dialog id="pd-ask" class="pd-ask">
+    <h3>Run Premium Drop today?</h3>
+    <p id="pd-ask-text">Marks a call and a put at the start time and sells the first one that falls 10%. Only one trade a day.</p>
+    <div class="pd-ask-fields">
+      <label class="field">Instrument
+        <select id="pd-ask-index"><option value="NIFTY">NIFTY 50</option><option value="SENSEX">SENSEX</option></select>
+      </label>
+      <label class="field">Start time <input type="time" id="pd-ask-start" min="09:15" max="14:29" step="60" value="09:30"></label>
+      <label class="field">Lots <select id="pd-ask-lots"></select></label>
+    </div>
+    <p class="pd-ask-mode" id="pd-ask-mode"></p>
+    <p class="notice" id="pd-ask-error" hidden></p>
+    <div class="actions">
+      <button class="btn" id="pd-ask-no" type="button">No, not today</button>
+      <button class="btn primary" id="pd-ask-yes" type="button">Yes, run today</button>
     </div>
   </dialog>
   <div id="toast" role="status" hidden></div>

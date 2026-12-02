@@ -9,6 +9,11 @@ let lastSearch = null; // the request behind the results on screen
 
 export function start() {
   renderMode(live.snapshot);
+  if (!started) {
+    $('st-ratio').addEventListener('click', () => showStrategy('ratio'));
+    $('st-pd').addEventListener('click', () => showStrategy('pd'));
+  }
+  if (!$('pd-view').hidden) showStrategy('pd');
   if (started) return;
   started = true;
   window.addEventListener('kd:snapshot', (e) => renderMode(e.detail));
@@ -32,6 +37,15 @@ async function loadOptions() {
   if (!opts.ready) setTimeout(loadOptions, 3000);
 }
 
+// Ratio Spread and Premium Drop share the Deploy Strategy tab and its mode banner.
+function showStrategy(which) {
+  $('st-ratio').setAttribute('aria-selected', String(which === 'ratio'));
+  $('st-pd').setAttribute('aria-selected', String(which === 'pd'));
+  $('dp-ratio-view').hidden = which !== 'ratio';
+  $('pd-view').hidden = which !== 'pd';
+  import('./premium.js').then((m) => (which === 'pd' ? m.start() : m.stop())).catch((e) => toast(`Could not load Premium Drop: ${e.message}`));
+}
+
 function fillExpiries() {
   const info = opts && opts.indices.find((i) => i.index === $('dp-index').value);
   const sel = $('dp-expiry');
@@ -49,8 +63,8 @@ function renderMode(s) {
   const dry = s.risk.dryRun;
   box.className = `mode-banner ${dry ? 'dry' : 'live'}`;
   setText(box, dry
-    ? 'Dry run is on. Deploying only writes the two orders to the log; nothing is sent to Zerodha. For paper fills, use the Mock Trading app.'
-    : 'Live orders are on. Deploy sends real MARKET orders to Zerodha.');
+    ? 'Dry run is on. Strategy orders are only written to the log; nothing is sent to Zerodha. For paper fills, use the Mock Trading app.'
+    : 'Live orders are on. Strategies send real orders to Zerodha.');
   // results were priced for a mode; if the mode changes, deploying from them is refused by the server anyway
   document.querySelectorAll('#dp-out button[data-deploy]').forEach((b) => {
     b.textContent = dry ? 'Deploy (dry run)' : 'Deploy live';

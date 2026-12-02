@@ -10,7 +10,7 @@ A local dashboard for Zerodha Kite Connect.
 - **One sign-in a day.** "Sign in with Zerodha" replaces pasting a request token.
 - **Charges and net P&L.** Brokerage, STT, exchange charges, GST, SEBI charges and stamp duty are calculated from your executed orders, for NSE (NIFTY, BANKNIFTY) and BSE (SENSEX) futures and options. The dashboard shows open-position P&L, booked P&L, charges so far, net after charges, and net if everything were closed now.
 - **Two limits, each with a stop-loss and a profit target.** One for all positions, and one for only the positions you tick. Each closes just what it covers, at the max loss or at the profit target, whichever comes first.
-- **Deploy Strategy.** Ratio spreads on NIFTY and SENSEX: search strikes by premium range from live quotes, deploy at market in one click.
+- **Deploy Strategy.** Ratio spreads on NIFTY and SENSEX: search strikes by premium range from live quotes, deploy at market in one click. **Premium Drop**: a once-a-day automatic option sell with a stop-loss, asked about at sign-in.
 - **Dry run.** While it is on, every order (exits and strategy deploys) is only written to the log. Nothing is sent to Zerodha.
 - **Analysis tab (on demand).** Open-interest charts for NIFTY, BANKNIFTY and SENSEX. Nothing runs until you press a button.
 - **Mock Trading button.** Opens the separate Kite Dash Mock Trading app (`../kitedash-mock`, port 8081) in a new tab. Paper trading lives there, with its own account, data and limits, and cannot touch this app or your real account.
@@ -126,6 +126,24 @@ Everything here is on demand. The only background work is the small open-interes
 - **Deploy** sends both legs at MARKET, buy leg first, then the sell leg. In dry run both orders are only logged; with live orders on you are asked to confirm, and the sell leg is not sent if the buy leg fails. If dry run was switched after you searched, deploy is refused until you search again.
 - The extra sold options are naked. Protect the trade with the selected-positions limit.
 
+### Premium Drop
+A once-a-day option-selling strategy, on **one** instrument per day: NIFTY 50 or SENSEX.
+
+1. **At sign-in** the app asks *Run Premium Drop today?* with the instrument, start time (default 09:30) and lots (default 1). **Yes** schedules it for today; **No** means nothing runs today. You can also turn **Run today** on or off later in the tab. The answer and today's run are saved, so a restart continues where it left off.
+2. **At the start time** it prices the nearest expiry and marks one call and one put: NIFTY with a premium of 200 to 220 (the one closest to 210), SENSEX 300 to 350 (closest to 325). If the app was not ready at the start time, it marks as soon as it is (before 14:30) and says so in the event log.
+3. **Until 14:30** it watches both on live ticks. The first one to fall **10% below its mark** (210 to 189) is **sold at market**, product NRML. The other side is no longer watched: **one trade a day**, never both sides.
+4. **Stop-loss** right after the sell: a buy at the marked price, as an SL-limit order (trigger at the mark, limit 5% above it, because exchanges do not accept SL-M on index options).
+5. **15:14 square-off**: anything still open is bought back at market (the stop-loss order is cancelled first). A stop-loss hit ends the day; there is no re-entry. If neither side falls 10% by 14:30, there is no trade.
+6. **Stop strategy** stops it at any time; with a position open it cancels the stop-loss and buys back at market now.
+
+The tab shows the state, a countdown to the next step, both marked options with their entry level, live price and how far they have fallen, the trade with its stop-loss and P&L, and a time-stamped event log.
+
+In this app:
+- **Dry run** (the header checkbox) is checked when the sell happens: in dry run the sell, the stop-loss and the buy-back are only logged, and the app watches the stop itself on live prices. The run keeps the mode it entered with for the rest of the day.
+- **Live**: the sell is confirmed from Kite's order history before the stop-loss order goes in. If Zerodha refuses the stop-loss order, the app keeps the stop itself and buys back at market when the price reaches the mark (keep the app running). If the stop-loss order is cancelled outside the strategy, the app takes over the stop the same way.
+- If the position is closed some other way (a loss limit, a manual exit), the strategy notices, cancels its stop-loss order and ends the day. The square-off never buys more than is actually held short.
+- Your overall and selected-positions limits cover this position like any other.
+
 ## Dry run and the Mock Trading app
 
 - **Dry run (the header checkbox) is on at every start.** While it is on, nothing is sent to Zerodha: strategy deploys, loss-limit exits and manual exits are written to the log (`DRY RUN ... would send MARKET ...`) and listed in the report. No pending orders are cancelled.
@@ -151,6 +169,7 @@ charges/   Zerodha charge formulas, order-history pricing, endpoint
 store/     SQLite access (open-interest snapshots)
 broker/    order routing (dry-run log or Zerodha), quotes, live order placement
 deploy/    Deploy Strategy tab: ratio spread search and deploy
+premium/   Premium Drop strategy: rules, the daily run, Zerodha orders and endpoints
 orders/    option-chain BUY / SELL buttons, open orders and cancelling
 capture/   quiet background open-interest capture
 oi/        open-interest analysis (pure maths, service, endpoints)
@@ -175,6 +194,10 @@ static/    index.html (sign in), dashboard.html, css, js
 | `GET /api/strategy/options` | Indices, expiries, lot sizes, ratios and defaults |
 | `POST /api/strategy/ratio-spread/search` | Candidate pairs `{ index, expiry, side, type, ratio, minPremium, maxPremium, strikes, lots }` |
 | `POST /api/strategy/ratio-spread/deploy` | Send one pair at market `{ index, expiry, side, ratio, lots, buySymbol, sellSymbol, product, dryRun }` |
+| `GET /api/strategy/premium-drop` | Premium Drop settings, today's run, marked options, trade and event log |
+| `POST /api/strategy/premium-drop/today` | Run today or not `{ run, index, startTime, lots }` (the sign-in prompt and the Run today switch) |
+| `PUT /api/strategy/premium-drop/settings` | Save `{ index, startTime, lots }` without answering for today |
+| `POST /api/strategy/premium-drop/stop` | Stop strategy: stop watching, or cancel the stop-loss and buy back now |
 | `GET /api/app` | Where the Mock Trading app lives, product and max lots for the chain buttons |
 | `POST /api/orders/quick` | Chain button: `{ index, expiry, strike, kind: CE\|PE, side: BUY\|SELL, lots, dryRun }`, one MARKET order |
 | `GET /api/orders/open?fresh=` | Unfinished orders from Kite |
